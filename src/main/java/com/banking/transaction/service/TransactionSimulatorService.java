@@ -13,15 +13,17 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class TransactionSimulatorService {
 
     private static final long WORKLOAD_SEED = 20261130L;
+    private static final int QUEUE_CAPACITY = 1000;
 
     private final AccountService accountService;
     private final TransactionExecutionService executionService;
@@ -60,47 +62,76 @@ public class TransactionSimulatorService {
                     "At least two accounts are required");
         }
 
-        // Generate the complete workload before execution.
         List<SimulationInstruction> workload =
                 generateWorkload(totalTransactions, accountIds);
 
         String runId = UUID.randomUUID().toString();
 
-        AtomicLong successfulTransactions = new AtomicLong();
-        AtomicLong failedTransactions = new AtomicLong();
-
-        CountDownLatch completionLatch =
-                new CountDownLatch(totalTransactions);
+        long successfulTransactions = 0;
+        long failedTransactions = 0;
 
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 workerThreads,
                 workerThreads,
                 0L,
                 TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(1000),
-                new ThreadPoolExecutor.CallerRunsPolicy()
+                new ArrayBlockingQueue<>(QUEUE_CAPACITY),
+                new ThreadPoolExecutor.AbortPolicy()
         );
+
+        ExecutorCompletionService<Boolean> completionService =
+                new ExecutorCompletionService<>(executor);
 
         long startTime = System.nanoTime();
 
         try {
-            for (SimulationInstruction instruction : workload) {
 
-                executor.execute(() -> {
+            // Submit and complete work in batches.
+            // This prevents the bounded queue from overflowing.
+            for (int start = 0;
+                 start < workload.size();
+                 start += QUEUE_CAPACITY) {
+
+                int end = Math.min(
+                        start + QUEUE_CAPACITY,
+                        workload.size()
+                );
+
+                int batchSize = end - start;
+
+                for (int i = start; i < end; i++) {
+
+                    SimulationInstruction instruction = workload.get(i);
+
+                    completionService.submit(() -> {
+                        try {
+                            executeInstruction(instruction, runId);
+                            return true;
+
+                        } catch (RuntimeException exception) {
+                            return false;
+                        }
+                    });
+                }
+
+                // Wait for every task in this batch to finish.
+                for (int i = 0; i < batchSize; i++) {
+
+                    Future<Boolean> completedTask =
+                            completionService.take();
+
                     try {
-                        executeInstruction(instruction, runId);
-                        successfulTransactions.incrementAndGet();
+                        if (completedTask.get()) {
+                            successfulTransactions++;
+                        } else {
+                            failedTransactions++;
+                        }
 
-                    } catch (RuntimeException exception) {
-                        failedTransactions.incrementAndGet();
-
-                    } finally {
-                        completionLatch.countDown();
+                    } catch (ExecutionException exception) {
+                        failedTransactions++;
                     }
-                });
+                }
             }
-
-            completionLatch.await();
 
         } catch (InterruptedException exception) {
 
@@ -117,6 +148,7 @@ public class TransactionSimulatorService {
                 if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
                     executor.shutdownNow();
                 }
+
             } catch (InterruptedException exception) {
                 executor.shutdownNow();
                 Thread.currentThread().interrupt();
@@ -125,17 +157,20 @@ public class TransactionSimulatorService {
 
         long totalTimeMillis =
                 TimeUnit.NANOSECONDS.toMillis(
-                        System.nanoTime() - startTime);
+                        System.nanoTime() - startTime
+                );
 
         double transactionsPerSecond = totalTimeMillis == 0
                 ? 0
                 : totalTransactions / (totalTimeMillis / 1000.0);
 
         return new TransactionSimulationResult(
+                runId,
+                WORKLOAD_SEED,
                 totalTransactions,
                 workerThreads,
-                successfulTransactions.get(),
-                failedTransactions.get(),
+                successfulTransactions,
+                failedTransactions,
                 totalTimeMillis,
                 transactionsPerSecond
         );
@@ -166,7 +201,8 @@ public class TransactionSimulatorService {
 
             if (operation == 2) {
 
-                int destinationIndex = random.nextInt(accountIds.size() - 1);
+                int destinationIndex =
+                        random.nextInt(accountIds.size() - 1);
 
                 if (destinationIndex >= sourceIndex) {
                     destinationIndex++;

@@ -3,10 +3,15 @@ package com.banking.transaction.dto;
 
 public class TransactionSimulationResult {
 
+    private String runId;
+    private long workloadSeed;
+
     private int totalTransactions;
     private int workerThreads;
+
     private long successfulTransactions;
     private long failedTransactions;
+
     private long totalTimeMillis;
     private double transactionsPerSecond;
 
@@ -14,6 +19,8 @@ public class TransactionSimulationResult {
     }
 
     public TransactionSimulationResult(
+            String runId,
+            long workloadSeed,
             int totalTransactions,
             int workerThreads,
             long successfulTransactions,
@@ -21,12 +28,30 @@ public class TransactionSimulationResult {
             long totalTimeMillis,
             double transactionsPerSecond) {
 
+        this.runId = runId;
+        this.workloadSeed = workloadSeed;
         this.totalTransactions = totalTransactions;
         this.workerThreads = workerThreads;
         this.successfulTransactions = successfulTransactions;
         this.failedTransactions = failedTransactions;
         this.totalTimeMillis = totalTimeMillis;
         this.transactionsPerSecond = transactionsPerSecond;
+    }
+
+    public String getRunId() {
+        return runId;
+    }
+
+    public void setRunId(String runId) {
+        this.runId = runId;
+    }
+
+    public long getWorkloadSeed() {
+        return workloadSeed;
+    }
+
+    public void setWorkloadSeed(long workloadSeed) {
+        this.workloadSeed = workloadSeed;
     }
 
     public int getTotalTransactions() {
