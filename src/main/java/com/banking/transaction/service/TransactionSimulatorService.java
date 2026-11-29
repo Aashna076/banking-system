@@ -7,17 +7,21 @@ import com.banking.transaction.entity.Account;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class TransactionSimulatorService {
+
+    private static final long WORKLOAD_SEED = 20261130L;
 
     private final AccountService accountService;
     private final TransactionExecutionService executionService;
@@ -44,25 +48,30 @@ public class TransactionSimulatorService {
                     "Worker threads must be between 1 and 20");
         }
 
-        // Fetch all available accounts from the database.
         List<Account> accounts = accountService.getAllAccounts();
-
-        if (accounts.size() < 2) {
-            throw new IllegalStateException(
-                    "At least two accounts are required for simulation");
-        }
 
         List<Long> accountIds = accounts.stream()
                 .map(Account::getAccountId)
+                .sorted(Comparator.naturalOrder())
                 .toList();
 
-        AtomicLong successfulTransactions = new AtomicLong(0);
-        AtomicLong failedTransactions = new AtomicLong(0);
+        if (accountIds.size() < 2) {
+            throw new IllegalStateException(
+                    "At least two accounts are required");
+        }
+
+        // Generate the complete workload before execution.
+        List<SimulationInstruction> workload =
+                generateWorkload(totalTransactions, accountIds);
+
+        String runId = UUID.randomUUID().toString();
+
+        AtomicLong successfulTransactions = new AtomicLong();
+        AtomicLong failedTransactions = new AtomicLong();
 
         CountDownLatch completionLatch =
                 new CountDownLatch(totalTransactions);
 
-        // Bounded thread pool with a queue capacity of 1000.
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 workerThreads,
                 workerThreads,
@@ -75,23 +84,14 @@ public class TransactionSimulatorService {
         long startTime = System.nanoTime();
 
         try {
-
-            for (int i = 0; i < totalTransactions; i++) {
-
-                final int transactionNumber = i;
+            for (SimulationInstruction instruction : workload) {
 
                 executor.execute(() -> {
-
                     try {
-                        processRandomTransaction(
-                                transactionNumber,
-                                accountIds
-                        );
-
+                        executeInstruction(instruction, runId);
                         successfulTransactions.incrementAndGet();
 
                     } catch (RuntimeException exception) {
-
                         failedTransactions.incrementAndGet();
 
                     } finally {
@@ -100,7 +100,6 @@ public class TransactionSimulatorService {
                 });
             }
 
-            // Wait until all transactions finish.
             completionLatch.await();
 
         } catch (InterruptedException exception) {
@@ -108,9 +107,7 @@ public class TransactionSimulatorService {
             Thread.currentThread().interrupt();
 
             throw new IllegalStateException(
-                    "Transaction simulation was interrupted",
-                    exception
-            );
+                    "Simulation was interrupted", exception);
 
         } finally {
 
@@ -126,16 +123,13 @@ public class TransactionSimulatorService {
             }
         }
 
-        long endTime = System.nanoTime();
-
         long totalTimeMillis =
-                (endTime - startTime) / 1_000_000;
+                TimeUnit.NANOSECONDS.toMillis(
+                        System.nanoTime() - startTime);
 
-        double transactionsPerSecond =
-                totalTimeMillis == 0
-                        ? 0
-                        : totalTransactions /
-                          (totalTimeMillis / 1000.0);
+        double transactionsPerSecond = totalTimeMillis == 0
+                ? 0
+                : totalTransactions / (totalTimeMillis / 1000.0);
 
         return new TransactionSimulationResult(
                 totalTransactions,
@@ -147,59 +141,83 @@ public class TransactionSimulatorService {
         );
     }
 
-    private void processRandomTransaction(
-            int transactionNumber,
+    private List<SimulationInstruction> generateWorkload(
+            int totalTransactions,
             List<Long> accountIds) {
 
-        ThreadLocalRandom random = ThreadLocalRandom.current();
+        Random random = new Random(WORKLOAD_SEED);
 
-        int firstIndex = random.nextInt(accountIds.size());
+        List<SimulationInstruction> workload =
+                new ArrayList<>(totalTransactions);
 
-        Long accountId = accountIds.get(firstIndex);
+        for (int i = 0; i < totalTransactions; i++) {
 
-        int operation = random.nextInt(3);
+            int sourceIndex = random.nextInt(accountIds.size());
 
-        BigDecimal amount = BigDecimal.valueOf(
-                random.nextInt(1, 101)
-        ).setScale(2);
+            Long sourceAccountId = accountIds.get(sourceIndex);
+
+            int operation = random.nextInt(3);
+
+            BigDecimal amount = BigDecimal.valueOf(
+                    random.nextInt(1, 101)
+            ).setScale(2);
+
+            Long destinationAccountId = null;
+
+            if (operation == 2) {
+
+                int destinationIndex = random.nextInt(accountIds.size() - 1);
+
+                if (destinationIndex >= sourceIndex) {
+                    destinationIndex++;
+                }
+
+                destinationAccountId = accountIds.get(destinationIndex);
+            }
+
+            workload.add(new SimulationInstruction(
+                    i,
+                    operation,
+                    sourceAccountId,
+                    destinationAccountId,
+                    amount
+            ));
+        }
+
+        return workload;
+    }
+
+    private void executeInstruction(
+            SimulationInstruction instruction,
+            String runId) {
 
         String reference =
-                "SIM-" + UUID.randomUUID();
+                "SIM-" + runId + "-" + instruction.number();
 
-        switch (operation) {
+        switch (instruction.operation()) {
 
             case 0:
                 executionService.executeDeposit(
                         reference,
-                        accountId,
-                        amount
+                        instruction.sourceAccountId(),
+                        instruction.amount()
                 );
                 break;
 
             case 1:
                 executionService.executeWithdrawal(
                         reference,
-                        accountId,
-                        amount
+                        instruction.sourceAccountId(),
+                        instruction.amount()
                 );
                 break;
 
             case 2:
-
-                int secondIndex;
-
-                do {
-                    secondIndex = random.nextInt(accountIds.size());
-                } while (secondIndex == firstIndex);
-
-                Long destinationAccountId =
-                        accountIds.get(secondIndex);
-
                 executionService.executeTransfer(
                         reference,
-                        accountId,
-                        destinationAccountId,
-                        amount
+                        instruction.sourceAccountId(),
+                        instruction.destinationAccountId(),
+                        instruction.amount()
                 );
                 break;
 
@@ -207,5 +225,13 @@ public class TransactionSimulatorService {
                 throw new IllegalStateException(
                         "Unknown transaction operation");
         }
+    }
+
+    private record SimulationInstruction(
+            int number,
+            int operation,
+            Long sourceAccountId,
+            Long destinationAccountId,
+            BigDecimal amount) {
     }
 }
