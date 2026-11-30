@@ -85,9 +85,6 @@ public class TransactionSimulatorService {
         long startTime = System.nanoTime();
 
         try {
-
-            // Submit and complete work in batches.
-            // This prevents the bounded queue from overflowing.
             for (int start = 0;
                  start < workload.size();
                  start += QUEUE_CAPACITY) {
@@ -107,14 +104,12 @@ public class TransactionSimulatorService {
                         try {
                             executeInstruction(instruction, runId);
                             return true;
-
                         } catch (RuntimeException exception) {
                             return false;
                         }
                     });
                 }
 
-                // Wait for every task in this batch to finish.
                 for (int i = 0; i < batchSize; i++) {
 
                     Future<Boolean> completedTask =
@@ -126,7 +121,6 @@ public class TransactionSimulatorService {
                         } else {
                             failedTransactions++;
                         }
-
                     } catch (ExecutionException exception) {
                         failedTransactions++;
                     }
@@ -148,7 +142,6 @@ public class TransactionSimulatorService {
                 if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
                     executor.shutdownNow();
                 }
-
             } catch (InterruptedException exception) {
                 executor.shutdownNow();
                 Thread.currentThread().interrupt();
@@ -233,7 +226,7 @@ public class TransactionSimulatorService {
         switch (instruction.operation()) {
 
             case 0:
-                executionService.executeDeposit(
+                executionService.executeSimulationDeposit(
                         reference,
                         instruction.sourceAccountId(),
                         instruction.amount()
@@ -241,7 +234,7 @@ public class TransactionSimulatorService {
                 break;
 
             case 1:
-                executionService.executeWithdrawal(
+                executionService.executeSimulationWithdrawal(
                         reference,
                         instruction.sourceAccountId(),
                         instruction.amount()
@@ -249,7 +242,7 @@ public class TransactionSimulatorService {
                 break;
 
             case 2:
-                executionService.executeTransfer(
+                executionService.executeSimulationTransfer(
                         reference,
                         instruction.sourceAccountId(),
                         instruction.destinationAccountId(),

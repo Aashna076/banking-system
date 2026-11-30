@@ -3,8 +3,7 @@ package com.banking.transaction.controller;
 
 import com.banking.transaction.dto.TransactionSimulationResult;
 import com.banking.transaction.entity.SimulationBenchmarkResult;
-import com.banking.transaction.service.TransactionSimulatorService;
-import com.banking.transaction.service.SimulationBenchmarkService;
+import com.banking.transaction.service.BenchmarkCoordinatorService;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -14,14 +13,11 @@ import java.util.List;
 @RequestMapping("/api/simulation")
 public class TransactionSimulationController {
 
-    private final TransactionSimulatorService simulatorService;
-    private final SimulationBenchmarkService benchmarkService;
+    private final BenchmarkCoordinatorService coordinatorService;
 
     public TransactionSimulationController(
-            TransactionSimulatorService simulatorService,
-            SimulationBenchmarkService benchmarkService) {
-        this.simulatorService = simulatorService;
-        this.benchmarkService = benchmarkService;
+            BenchmarkCoordinatorService coordinatorService) {
+        this.coordinatorService = coordinatorService;
     }
 
     @PostMapping("/run")
@@ -29,26 +25,21 @@ public class TransactionSimulationController {
             @RequestParam(defaultValue = "100") int totalTransactions,
             @RequestParam(defaultValue = "5") int workerThreads) {
 
-        TransactionSimulationResult result =
-                simulatorService.simulateTransactions(
-                        totalTransactions,
-                        workerThreads
-                );
-
-        benchmarkService.saveBenchmark(result);
-
-        return result;
+        return coordinatorService.runBenchmark(
+                totalTransactions,
+                workerThreads
+        );
     }
 
     @GetMapping("/benchmarks")
     public List<SimulationBenchmarkResult> getAllBenchmarks() {
-        return benchmarkService.getAllBenchmarks();
+        return coordinatorService.getAllBenchmarks();
     }
 
     @GetMapping("/benchmarks/worker-count")
     public List<SimulationBenchmarkResult> getBenchmarksByWorkerCount(
             @RequestParam int workerThreads) {
 
-        return benchmarkService.getBenchmarksByWorkerCount(workerThreads);
+        return coordinatorService.getBenchmarksByWorkerCount(workerThreads);
     }
 }

@@ -139,13 +139,13 @@ class TransactionSimulatorServiceTest {
 
         AtomicBoolean shouldFail = new AtomicBoolean(true);
 
-        // Fail only the first transaction.
+        // Fail only the first simulation transaction.
         lenient().doAnswer(invocation -> {
             if (shouldFail.compareAndSet(true, false)) {
                 throw new RuntimeException("Simulated transaction failure");
             }
             return null;
-        }).when(executionService).executeDeposit(
+        }).when(executionService).executeSimulationDeposit(
                 anyString(), anyLong(), any(BigDecimal.class));
 
         lenient().doAnswer(invocation -> {
@@ -153,7 +153,7 @@ class TransactionSimulatorServiceTest {
                 throw new RuntimeException("Simulated transaction failure");
             }
             return null;
-        }).when(executionService).executeWithdrawal(
+        }).when(executionService).executeSimulationWithdrawal(
                 anyString(), anyLong(), any(BigDecimal.class));
 
         lenient().doAnswer(invocation -> {
@@ -161,7 +161,7 @@ class TransactionSimulatorServiceTest {
                 throw new RuntimeException("Simulated transaction failure");
             }
             return null;
-        }).when(executionService).executeTransfer(
+        }).when(executionService).executeSimulationTransfer(
                 anyString(), anyLong(), anyLong(), any(BigDecimal.class));
 
         TransactionSimulationResult result = simulatorService.simulateTransactions(100, 5);

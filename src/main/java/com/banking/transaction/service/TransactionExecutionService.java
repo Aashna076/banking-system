@@ -18,99 +18,114 @@ public class TransactionExecutionService {
 
     private final TransactionService transactionService;
     private final FailureLoggingService failureLoggingService;
+    private final BenchmarkExecutionGate executionGate;
 
     public TransactionExecutionService(
             TransactionService transactionService,
-            FailureLoggingService failureLoggingService) {
+            FailureLoggingService failureLoggingService,
+            BenchmarkExecutionGate executionGate) {
 
         this.transactionService = transactionService;
         this.failureLoggingService = failureLoggingService;
+        this.executionGate = executionGate;
     }
 
-    // Execute deposit with failure handling
+    // Normal deposit
     public Transaction executeDeposit(
-            String reference,
-            Long accountId,
-            BigDecimal amount) {
+            String reference, Long accountId, BigDecimal amount) {
+
+        return executionGate.executeNormalTransaction(
+                () -> executeDepositInternal(reference, accountId, amount)
+        );
+    }
+
+    // Normal withdrawal
+    public Transaction executeWithdrawal(
+            String reference, Long accountId, BigDecimal amount) {
+
+        return executionGate.executeNormalTransaction(
+                () -> executeWithdrawalInternal(reference, accountId, amount)
+        );
+    }
+
+    // Normal transfer
+    public Transaction executeTransfer(
+            String reference, Long fromAccountId,
+            Long toAccountId, BigDecimal amount) {
+
+        return executionGate.executeNormalTransaction(
+                () -> executeTransferInternal(
+                        reference, fromAccountId, toAccountId, amount)
+        );
+    }
+
+    // Internal simulator deposit
+    public Transaction executeSimulationDeposit(
+            String reference, Long accountId, BigDecimal amount) {
+
+        return executeDepositInternal(reference, accountId, amount);
+    }
+
+    // Internal simulator withdrawal
+    public Transaction executeSimulationWithdrawal(
+            String reference, Long accountId, BigDecimal amount) {
+
+        return executeWithdrawalInternal(reference, accountId, amount);
+    }
+
+    // Internal simulator transfer
+    public Transaction executeSimulationTransfer(
+            String reference, Long fromAccountId,
+            Long toAccountId, BigDecimal amount) {
+
+        return executeTransferInternal(
+                reference, fromAccountId, toAccountId, amount);
+    }
+
+    private Transaction executeDepositInternal(
+            String reference, Long accountId, BigDecimal amount) {
 
         try {
             return transactionService.deposit(reference, accountId, amount);
-
         } catch (DuplicateTransactionException exception) {
             throw exception;
-
         } catch (RuntimeException exception) {
-
-            logFailureSafely(
-                    reference,
-                    null,
-                    accountId,
-                    TransactionType.DEPOSIT,
-                    amount,
-                    exception
-            );
-
+            logFailureSafely(reference, null, accountId,
+                    TransactionType.DEPOSIT, amount, exception);
             throw exception;
         }
     }
 
-    // Execute withdrawal with failure handling
-    public Transaction executeWithdrawal(
-            String reference,
-            Long accountId,
-            BigDecimal amount) {
+    private Transaction executeWithdrawalInternal(
+            String reference, Long accountId, BigDecimal amount) {
 
         try {
             return transactionService.withdraw(reference, accountId, amount);
-
         } catch (DuplicateTransactionException exception) {
             throw exception;
-
         } catch (RuntimeException exception) {
-
-            logFailureSafely(
-                    reference,
-                    accountId,
-                    null,
-                    TransactionType.WITHDRAWAL,
-                    amount,
-                    exception
-            );
-
+            logFailureSafely(reference, accountId, null,
+                    TransactionType.WITHDRAWAL, amount, exception);
             throw exception;
         }
     }
 
-    // Execute transfer with failure handling
-    public Transaction executeTransfer(
-            String reference,
-            Long fromAccountId,
-            Long toAccountId,
-            BigDecimal amount) {
+    private Transaction executeTransferInternal(
+            String reference, Long fromAccountId,
+            Long toAccountId, BigDecimal amount) {
 
         try {
             return transactionService.transfer(
                     reference, fromAccountId, toAccountId, amount);
-
         } catch (DuplicateTransactionException exception) {
             throw exception;
-
         } catch (RuntimeException exception) {
-
-            logFailureSafely(
-                    reference,
-                    fromAccountId,
-                    toAccountId,
-                    TransactionType.TRANSFER,
-                    amount,
-                    exception
-            );
-
+            logFailureSafely(reference, fromAccountId, toAccountId,
+                    TransactionType.TRANSFER, amount, exception);
             throw exception;
         }
     }
 
-    // Save failure details without hiding the original error
     private void logFailureSafely(
             String reference,
             Long fromAccountId,
@@ -120,7 +135,8 @@ public class TransactionExecutionService {
             RuntimeException exception) {
 
         if (reference == null || reference.isBlank()
-                || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                || amount == null
+                || amount.compareTo(BigDecimal.ZERO) <= 0) {
             return;
         }
 
@@ -132,21 +148,19 @@ public class TransactionExecutionService {
 
         try {
             failureLoggingService.logFailure(
-                   reference,
-                   fromAccountId,
-                   toAccountId,
-                   type,
-                   amount,
-                   category,
-                   reason
-);
-
+                    reference,
+                    fromAccountId,
+                    toAccountId,
+                    type,
+                    amount,
+                    category,
+                    reason
+            );
         } catch (RuntimeException loggingException) {
             // Preserve the original transaction exception.
         }
     }
 
-    // Identify the failure category
     private String getErrorCategory(RuntimeException exception) {
 
         if (exception instanceof InsufficientBalanceException) {
@@ -164,4 +178,3 @@ public class TransactionExecutionService {
         return "PROCESSING_ERROR";
     }
 }
-
