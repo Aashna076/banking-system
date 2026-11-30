@@ -6,7 +6,6 @@ import com.banking.transaction.entity.Account;
 import com.banking.transaction.service.AccountService;
 import com.banking.transaction.service.TransactionExecutionService;
 import com.banking.transaction.service.TransactionSimulatorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,9 +14,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.stubbing.Answer;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,7 +67,8 @@ class TransactionSimulatorServiceTest {
         when(accountService.getAllAccounts())
                 .thenReturn(accounts);
 
-        TransactionSimulationResult result = simulatorService.simulateTransactions(100, 5);
+        TransactionSimulationResult result =
+                simulatorService.simulateTransactions(100, 5);
 
         assertEquals(100, result.getTotalTransactions());
         assertEquals(5, result.getWorkerThreads());
@@ -97,9 +102,11 @@ class TransactionSimulatorServiceTest {
         when(accountService.getAllAccounts())
                 .thenReturn(accounts);
 
-        TransactionSimulationResult firstResult = simulatorService.simulateTransactions(10, 2);
+        TransactionSimulationResult firstResult =
+                simulatorService.simulateTransactions(10, 2);
 
-        TransactionSimulationResult secondResult = simulatorService.simulateTransactions(10, 2);
+        TransactionSimulationResult secondResult =
+                simulatorService.simulateTransactions(10, 2);
 
         assertNotEquals(
                 firstResult.getRunId(),
@@ -139,7 +146,6 @@ class TransactionSimulatorServiceTest {
 
         AtomicBoolean shouldFail = new AtomicBoolean(true);
 
-        // Fail only the first simulation transaction.
         lenient().doAnswer(invocation -> {
             if (shouldFail.compareAndSet(true, false)) {
                 throw new RuntimeException("Simulated transaction failure");
@@ -164,7 +170,8 @@ class TransactionSimulatorServiceTest {
         }).when(executionService).executeSimulationTransfer(
                 anyString(), anyLong(), anyLong(), any(BigDecimal.class));
 
-        TransactionSimulationResult result = simulatorService.simulateTransactions(100, 5);
+        TransactionSimulationResult result =
+                simulatorService.simulateTransactions(100, 5);
 
         assertEquals(100, result.getTotalTransactions());
         assertEquals(99, result.getSuccessfulTransactions());
@@ -178,4 +185,118 @@ class TransactionSimulatorServiceTest {
         assertNotNull(result.getRunId());
     }
 
+    @Test
+    void shouldWaitForWorkerTerminationWhenSimulationIsInterrupted()
+            throws InterruptedException {
+
+        when(accountService.getAllAccounts())
+                .thenReturn(accounts);
+
+        CountDownLatch workerStarted = new CountDownLatch(1);
+        CountDownLatch workerInterrupted = new CountDownLatch(1);
+        CountDownLatch allowWorkerFinish = new CountDownLatch(1);
+        CountDownLatch simulationFinished = new CountDownLatch(1);
+
+        AtomicBoolean interruptionRestored = new AtomicBoolean(false);
+        AtomicReference<Throwable> simulationFailure =
+                new AtomicReference<>();
+
+        Answer<Void> blockingAnswer = invocation -> {
+
+            workerStarted.countDown();
+
+            try {
+                allowWorkerFinish.await();
+
+            } catch (InterruptedException exception) {
+
+                workerInterrupted.countDown();
+
+                boolean released = false;
+
+                while (!released) {
+                    try {
+                        allowWorkerFinish.await();
+                        released = true;
+                    } catch (InterruptedException ignored) {
+                        // Continue waiting until the test releases the worker.
+                    }
+                }
+            }
+
+            return null;
+        };
+
+        lenient().doAnswer(blockingAnswer).when(executionService)
+                .executeSimulationDeposit(
+                        anyString(), anyLong(), any(BigDecimal.class));
+
+        lenient().doAnswer(blockingAnswer).when(executionService)
+                .executeSimulationWithdrawal(
+                        anyString(), anyLong(), any(BigDecimal.class));
+
+        lenient().doAnswer(blockingAnswer).when(executionService)
+                .executeSimulationTransfer(
+                        anyString(), anyLong(), anyLong(),
+                        any(BigDecimal.class));
+
+        Thread simulatorThread = new Thread(() -> {
+
+            try {
+                simulatorService.simulateTransactions(100, 1);
+
+            } catch (Throwable exception) {
+
+                simulationFailure.set(exception);
+
+                interruptionRestored.set(
+                        Thread.currentThread().isInterrupted());
+
+            } finally {
+                simulationFinished.countDown();
+            }
+
+        }, "simulation-test-thread");
+
+        simulatorThread.start();
+
+        try {
+
+            assertTrue(
+                    workerStarted.await(5, TimeUnit.SECONDS),
+                    "Worker did not start");
+
+            simulatorThread.interrupt();
+
+            assertTrue(
+                    workerInterrupted.await(5, TimeUnit.SECONDS),
+                    "Worker did not receive shutdown interruption");
+
+            assertFalse(
+                    simulationFinished.await(200, TimeUnit.MILLISECONDS),
+                    "Simulation returned before worker termination");
+
+        } finally {
+
+            allowWorkerFinish.countDown();
+
+            simulatorThread.join(5000);
+        }
+
+        assertFalse(
+                simulatorThread.isAlive(),
+                "Simulation thread did not terminate");
+
+        assertTrue(
+                simulationFinished.getCount() == 0,
+                "Simulation did not finish");
+
+        assertTrue(
+                simulationFailure.get() instanceof IllegalStateException,
+                "Simulation should report interruption");
+
+        assertTrue(
+                interruptionRestored.get(),
+                "Interrupt status should be restored after cleanup");
+    }
 }

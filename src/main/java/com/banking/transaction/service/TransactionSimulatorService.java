@@ -136,16 +136,7 @@ public class TransactionSimulatorService {
 
         } finally {
 
-            executor.shutdown();
-
-            try {
-                if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
-                    executor.shutdownNow();
-                }
-            } catch (InterruptedException exception) {
-                executor.shutdownNow();
-                Thread.currentThread().interrupt();
-            }
+            shutdownExecutorAndWait(executor);
         }
 
         long totalTimeMillis =
@@ -253,6 +244,48 @@ public class TransactionSimulatorService {
             default:
                 throw new IllegalStateException(
                         "Unknown transaction operation");
+        }
+    }
+
+    // Safely shut down executor and wait for all worker threads.
+    private void shutdownExecutorAndWait(ThreadPoolExecutor executor) {
+
+        executor.shutdown();
+
+        boolean interrupted = false;
+
+        try {
+            if (!executor.awaitTermination(60, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+
+            while (!executor.isTerminated()) {
+                try {
+                    executor.awaitTermination(1, TimeUnit.SECONDS);
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                    executor.shutdownNow();
+                }
+            }
+
+        } catch (InterruptedException exception) {
+
+            interrupted = true;
+            executor.shutdownNow();
+
+            while (!executor.isTerminated()) {
+                try {
+                    executor.awaitTermination(1, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    interrupted = true;
+                }
+            }
+
+        } finally {
+
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

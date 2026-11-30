@@ -35,8 +35,7 @@ public class TransactionExecutionService {
             String reference, Long accountId, BigDecimal amount) {
 
         return executionGate.executeNormalTransaction(
-                () -> executeDepositInternal(reference, accountId, amount)
-        );
+                () -> executeDepositInternal(reference, accountId, amount));
     }
 
     // Normal withdrawal
@@ -44,8 +43,7 @@ public class TransactionExecutionService {
             String reference, Long accountId, BigDecimal amount) {
 
         return executionGate.executeNormalTransaction(
-                () -> executeWithdrawalInternal(reference, accountId, amount)
-        );
+                () -> executeWithdrawalInternal(reference, accountId, amount));
     }
 
     // Normal transfer
@@ -55,8 +53,7 @@ public class TransactionExecutionService {
 
         return executionGate.executeNormalTransaction(
                 () -> executeTransferInternal(
-                        reference, fromAccountId, toAccountId, amount)
-        );
+                        reference, fromAccountId, toAccountId, amount));
     }
 
     // Internal simulator deposit
@@ -154,8 +151,7 @@ public class TransactionExecutionService {
                     type,
                     amount,
                     category,
-                    reason
-            );
+                    reason);
         } catch (RuntimeException loggingException) {
             // Preserve the original transaction exception.
         }
