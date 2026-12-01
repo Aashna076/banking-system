@@ -88,3 +88,49 @@ CREATE TABLE IF NOT EXISTS failed_transactions (
         FOREIGN KEY (transaction_id)
         REFERENCES transactions(transaction_id)
 );
+
+
+-- 6. Benchmark Account Balance Baseline Table
+CREATE TABLE IF NOT EXISTS benchmark_account_balance_baseline (
+    account_id BIGINT NOT NULL PRIMARY KEY,
+    balance DECIMAL(15,2) NOT NULL,
+    captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_benchmark_baseline_account
+        FOREIGN KEY (account_id)
+        REFERENCES accounts(account_id),
+
+    CONSTRAINT chk_benchmark_baseline_balance
+        CHECK (balance >= 0)
+);
+
+
+-- 7. Simulation Benchmark Results Table
+CREATE TABLE IF NOT EXISTS simulation_benchmark_results (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    run_id VARCHAR(36) NOT NULL,
+    workload_seed BIGINT NOT NULL,
+    total_transactions INT NOT NULL,
+    worker_threads INT NOT NULL,
+    successful_transactions BIGINT NOT NULL,
+    failed_transactions BIGINT NOT NULL,
+    total_time_ms BIGINT NOT NULL,
+    transactions_per_second DOUBLE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    CONSTRAINT uk_simulation_benchmark_run_id
+        UNIQUE (run_id),
+
+    CONSTRAINT chk_benchmark_total_transactions
+        CHECK (total_transactions > 0),
+
+    CONSTRAINT chk_benchmark_worker_threads
+        CHECK (worker_threads > 0),
+
+    CONSTRAINT chk_benchmark_transaction_counts
+        CHECK (
+            successful_transactions + failed_transactions
+            = total_transactions
+        )
+);
+
