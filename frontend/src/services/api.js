@@ -12,6 +12,25 @@ export class ApiError extends Error {
   }
 }
 
+export function formatApiError(error, fallbackPath) {
+  const status = error?.status ? `HTTP ${error.status}: ` : "";
+  const endpoint = error?.path || fallbackPath;
+  return `${status}${error?.message || "Request failed"} Endpoint: ${endpoint}`;
+}
+
+export function getRequestErrorMessage(error) {
+  return error?.message === "Failed to fetch"
+    ? "Cannot connect to server. Please check if backend is running."
+    : error?.message || "Request failed";
+}
+
+export function logoutUser() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("role");
+  localStorage.removeItem("email");
+  localStorage.removeItem("customerId");
+}
+
 async function apiFetch(path, options = {}) {
   const token = localStorage.getItem("token");
   const isPublicAuthRequest = path.startsWith("/auth/");
@@ -33,10 +52,7 @@ async function apiFetch(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (response.status === 401) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("role");
-    localStorage.removeItem("email");
-    localStorage.removeItem("customerId");
+    logoutUser();
     window.dispatchEvent(new Event("banking:session-expired"));
   }
 
@@ -51,13 +67,6 @@ async function apiFetch(path, options = {}) {
   }
 
   return data;
-}
-
-export function logoutUser() {
-  localStorage.removeItem("token");
-  localStorage.removeItem("role");
-  localStorage.removeItem("email");
-  localStorage.removeItem("customerId");
 }
 
 export async function loginUser(email, password) {

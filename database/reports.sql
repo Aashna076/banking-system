@@ -4,6 +4,7 @@ USE banking_system;
 -- =====================================================
 -- REPORT 1: TOP 10 ACCOUNTS BY TRANSACTION VOLUME
 -- Counts successful transactions for sender and receiver.
+-- UNION deduplicates a transaction/account pair if both roles match.
 -- =====================================================
 
 SELECT
@@ -13,15 +14,17 @@ SELECT
 FROM (
     SELECT
         from_account_id AS account_id,
+        transaction_id,
         amount
     FROM transactions
     WHERE from_account_id IS NOT NULL
       AND status = 'SUCCESS'
 
-    UNION ALL
+    UNION
 
     SELECT
         to_account_id AS account_id,
+        transaction_id,
         amount
     FROM transactions
     WHERE to_account_id IS NOT NULL
@@ -34,12 +37,17 @@ LIMIT 10;
 
 -- =====================================================
 -- REPORT 2A: FAILED TRANSACTIONS GROUPED BY REASON
--- Shows individual failure reasons and their counts.
+-- failed_transactions.transaction_id is UNIQUE, so each failure is counted
+-- once while the ledger reason takes precedence over the failure-row reason.
 -- =====================================================
 
 SELECT
     ft.error_category,
-    COALESCE(t.failure_reason, ft.reason, 'Not specified')
+    COALESCE(
+        NULLIF(t.failure_reason, ''),
+        NULLIF(ft.reason, ''),
+        'Not specified'
+    )
         AS failure_reason,
     COUNT(*) AS total_failed_transactions
 FROM failed_transactions ft
@@ -47,8 +55,11 @@ JOIN transactions t
     ON ft.transaction_id = t.transaction_id
 GROUP BY
     ft.error_category,
-    t.failure_reason,
-    ft.reason
+    COALESCE(
+        NULLIF(t.failure_reason, ''),
+        NULLIF(ft.reason, ''),
+        'Not specified'
+    )
 ORDER BY total_failed_transactions DESC;
 
 
@@ -90,6 +101,7 @@ ORDER BY
 -- Change the parameter below as required.
 -- Example: 5 means more than 5 transactions.
 -- Counts both sender and receiver participation.
+-- UNION prevents one transaction from being counted twice for one account.
 -- =====================================================
 
 SET @min_transactions = 5;
@@ -101,13 +113,13 @@ SELECT
     COUNT(*) AS total_transactions
 FROM accounts a
 JOIN (
-    SELECT from_account_id AS account_id
+    SELECT from_account_id AS account_id, transaction_id
     FROM transactions
     WHERE from_account_id IS NOT NULL
 
-    UNION ALL
+    UNION
 
-    SELECT to_account_id AS account_id
+    SELECT to_account_id AS account_id, transaction_id
     FROM transactions
     WHERE to_account_id IS NOT NULL
 ) AS account_transactions
@@ -124,12 +136,13 @@ ORDER BY total_transactions DESC;
 -- REPORT 5: COMPLETE TRANSACTION HISTORY FOR A CUSTOMER
 -- Change customer ID to view another customer's history.
 -- Includes transactions where customer is sender
--- or receiver, including failed and rejected records.
+-- or receiver, including failed and rejected records. UNION removes duplicate
+-- transactions when both endpoints belong to this customer.
 -- =====================================================
 
 SET @customer_id = 1;
 
-SELECT DISTINCT
+SELECT
     c.customer_id,
     c.first_name,
     c.last_name,
@@ -147,6 +160,25 @@ JOIN accounts a
     ON c.customer_id = a.customer_id
 JOIN transactions t
     ON t.from_account_id = a.account_id
-    OR t.to_account_id = a.account_id
 WHERE c.customer_id = @customer_id
-ORDER BY t.created_at DESC;
+UNION
+SELECT
+    c.customer_id,
+    c.first_name,
+    c.last_name,
+    t.transaction_id,
+    t.transaction_reference,
+    t.transaction_type,
+    t.from_account_id,
+    t.to_account_id,
+    t.amount,
+    t.status,
+    t.failure_reason,
+    t.created_at
+FROM customers c
+JOIN accounts a
+    ON c.customer_id = a.customer_id
+JOIN transactions t
+    ON t.to_account_id = a.account_id
+WHERE c.customer_id = @customer_id
+ORDER BY created_at DESC;

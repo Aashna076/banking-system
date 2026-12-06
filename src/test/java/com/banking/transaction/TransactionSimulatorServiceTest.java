@@ -15,9 +15,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
+import org.mockito.invocation.Invocation;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -123,6 +126,77 @@ class TransactionSimulatorServiceTest {
     }
 
     @Test
+    void shouldAssignDeterministicUniqueIdempotencyKeysToSimulationTasks() {
+        when(accountService.getAllAccounts())
+                .thenReturn(accounts);
+
+        TransactionSimulationResult result =
+                simulatorService.simulateTransactions(100, 5);
+
+        Set<String> idempotencyKeys = new HashSet<>();
+
+        for (Invocation invocation
+                : mockingDetails(executionService).getInvocations()) {
+            String reference = invocation.getArgument(0);
+            String idempotencyKey = invocation.getArgument(1);
+            String taskIdentity = reference.substring("SIM-".length());
+
+            assertTrue(reference.startsWith("SIM-" + result.getRunId() + "-"));
+            assertEquals("SIM-IDEM-" + taskIdentity, idempotencyKey);
+            assertTrue(idempotencyKey.length() <= 100);
+            assertTrue(
+                    idempotencyKeys.add(idempotencyKey),
+                    "Each simulation task must have a unique idempotency key");
+        }
+
+        assertEquals(100, idempotencyKeys.size());
+    }
+
+    @Test
+    void shouldCalculateThroughputUsingTotalProcessedTransactions()
+            throws InterruptedException {
+        when(accountService.getAllAccounts())
+                .thenReturn(accounts);
+
+        AtomicBoolean firstCall = new AtomicBoolean(true);
+        Answer<Void> oneSuccessOneFailure = invocation -> {
+            if (firstCall.compareAndSet(true, false)) {
+                return null;
+            }
+            Thread.sleep(25);
+            throw new RuntimeException("Simulated transaction failure");
+        };
+
+        lenient().doAnswer(oneSuccessOneFailure).when(executionService)
+                .executeSimulationDeposit(
+                        anyString(), anyString(), anyLong(),
+                        any(BigDecimal.class));
+        lenient().doAnswer(oneSuccessOneFailure).when(executionService)
+                .executeSimulationWithdrawal(
+                        anyString(), anyString(), anyLong(),
+                        any(BigDecimal.class));
+        lenient().doAnswer(oneSuccessOneFailure).when(executionService)
+                .executeSimulationTransfer(
+                        anyString(), anyString(), anyLong(), anyLong(),
+                        any(BigDecimal.class));
+
+        TransactionSimulationResult result =
+                simulatorService.simulateTransactions(2, 1);
+
+        assertEquals(1, result.getSuccessfulTransactions());
+        assertEquals(1, result.getFailedTransactions());
+        assertTrue(result.getTotalTimeMillis() >= 20);
+
+        double expectedThroughput =
+                result.getTotalTransactions()
+                        / (result.getTotalTimeMillis() / 1000.0);
+        assertEquals(
+                expectedThroughput,
+                result.getTransactionsPerSecond(),
+                expectedThroughput * 0.1);
+    }
+
+    @Test
     void shouldRejectInvalidWorkerCount() {
 
         assertThrows(
@@ -152,7 +226,7 @@ class TransactionSimulatorServiceTest {
             }
             return null;
         }).when(executionService).executeSimulationDeposit(
-                anyString(), anyLong(), any(BigDecimal.class));
+                anyString(), anyString(), anyLong(), any(BigDecimal.class));
 
         lenient().doAnswer(invocation -> {
             if (shouldFail.compareAndSet(true, false)) {
@@ -160,7 +234,7 @@ class TransactionSimulatorServiceTest {
             }
             return null;
         }).when(executionService).executeSimulationWithdrawal(
-                anyString(), anyLong(), any(BigDecimal.class));
+                anyString(), anyString(), anyLong(), any(BigDecimal.class));
 
         lenient().doAnswer(invocation -> {
             if (shouldFail.compareAndSet(true, false)) {
@@ -168,7 +242,8 @@ class TransactionSimulatorServiceTest {
             }
             return null;
         }).when(executionService).executeSimulationTransfer(
-                anyString(), anyLong(), anyLong(), any(BigDecimal.class));
+                anyString(), anyString(), anyLong(), anyLong(),
+                any(BigDecimal.class));
 
         TransactionSimulationResult result =
                 simulatorService.simulateTransactions(100, 5);
@@ -229,15 +304,17 @@ class TransactionSimulatorServiceTest {
 
         lenient().doAnswer(blockingAnswer).when(executionService)
                 .executeSimulationDeposit(
-                        anyString(), anyLong(), any(BigDecimal.class));
+                        anyString(), anyString(), anyLong(),
+                        any(BigDecimal.class));
 
         lenient().doAnswer(blockingAnswer).when(executionService)
                 .executeSimulationWithdrawal(
-                        anyString(), anyLong(), any(BigDecimal.class));
+                        anyString(), anyString(), anyLong(),
+                        any(BigDecimal.class));
 
         lenient().doAnswer(blockingAnswer).when(executionService)
                 .executeSimulationTransfer(
-                        anyString(), anyLong(), anyLong(),
+                        anyString(), anyString(), anyLong(), anyLong(),
                         any(BigDecimal.class));
 
         Thread simulatorThread = new Thread(() -> {

@@ -1,10 +1,16 @@
 
-# SQL Query Performance Analysis
+# Historical SQL Query Performance Notes
+
+> **Verification warning:** The plans, row counts, index choices, and timings
+> below are archived claims from older project documentation. They were not
+> reproduced during this audit and are not current verified results. See the
+> canonical [`docs/sql-query-analysis.md`](../docs/sql-query-analysis.md) for
+> current status and safe verification steps.
 
 ## 1. Overview
 
-This document analyzes the performance of three important SQL reports
-using MySQL EXPLAIN and EXPLAIN ANALYZE.
+This archived document contains earlier notes about three SQL reports and
+purported MySQL EXPLAIN and EXPLAIN ANALYZE output.
 
 The objective is to:
 - Understand query execution plans.

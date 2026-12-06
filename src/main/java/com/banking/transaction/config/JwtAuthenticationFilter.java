@@ -50,13 +50,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         final String jwtToken =
-                authorizationHeader.substring(7);
+                authorizationHeader.substring(7).trim();
+
+        if (jwtToken.isEmpty()) {
+            rejectUnauthorized(response);
+            return;
+        }
 
         try {
             String email = jwtService.extractUsername(jwtToken);
 
-            if (email != null
-                    && SecurityContextHolder.getContext()
+            if (email == null || email.isBlank()) {
+                rejectUnauthorized(response);
+                return;
+            }
+
+            if (SecurityContextHolder.getContext()
                     .getAuthentication() == null) {
 
                 UserDetails userDetails =
@@ -78,22 +87,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                     SecurityContextHolder.getContext()
                             .setAuthentication(authentication);
+                } else {
+                    rejectUnauthorized(response);
+                    return;
                 }
             }
 
         } catch (io.jsonwebtoken.JwtException
+                 | IllegalArgumentException
                  | org.springframework.security.core.userdetails
                          .UsernameNotFoundException exception) {
 
-            SecurityContextHolder.clearContext();
-
-            response.sendError(
-                    HttpServletResponse.SC_UNAUTHORIZED,
-                    "Invalid or expired JWT token"
-            );
+            rejectUnauthorized(response);
             return;
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private void rejectUnauthorized(HttpServletResponse response)
+            throws IOException {
+        SecurityContextHolder.clearContext();
+        response.sendError(
+                HttpServletResponse.SC_UNAUTHORIZED,
+                "Invalid or expired JWT token"
+        );
     }
 }

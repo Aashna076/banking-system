@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Users, Search, UserRound, Mail, Phone, Wallet } from "lucide-react";
-import { getAdminCustomers } from "../../services/api";
+import { formatApiError, getAdminCustomers } from "../../services/api";
 
 function Customers() {
   const [search, setSearch] = useState("");
@@ -12,9 +12,7 @@ function Customers() {
   useEffect(() => {
     getAdminCustomers()
       .then(setCustomers)
-      .catch((err) => setError(
-        `${err.message} Endpoint: ${err.path || "/admin/customers"}`
-      ))
+      .catch((err) => setError(formatApiError(err, "/admin/customers")))
       .finally(() => setLoading(false));
   }, []);
 

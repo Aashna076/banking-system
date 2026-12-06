@@ -1,6 +1,8 @@
 
 package com.banking.transaction.service;
 
+import com.banking.transaction.config.DatabaseRouteContext;
+import com.banking.transaction.config.DatabaseRoutingDataSource;
 import com.banking.transaction.dto.TransactionSimulationResult;
 import com.banking.transaction.entity.SimulationBenchmarkResult;
 
@@ -16,6 +18,7 @@ public class BenchmarkCoordinatorService {
     private final TransactionSimulatorService simulatorService;
     private final SimulationBenchmarkService benchmarkService;
     private final BenchmarkExecutionGate executionGate;
+    private final DatabaseRoutingDataSource databaseRoutingDataSource;
 
     private final ReentrantLock benchmarkLock = new ReentrantLock();
 
@@ -23,12 +26,14 @@ public class BenchmarkCoordinatorService {
             AccountService accountService,
             TransactionSimulatorService simulatorService,
             SimulationBenchmarkService benchmarkService,
-            BenchmarkExecutionGate executionGate) {
+            BenchmarkExecutionGate executionGate,
+            DatabaseRoutingDataSource databaseRoutingDataSource) {
 
         this.accountService = accountService;
         this.simulatorService = simulatorService;
         this.benchmarkService = benchmarkService;
         this.executionGate = executionGate;
+        this.databaseRoutingDataSource = databaseRoutingDataSource;
     }
 
     public TransactionSimulationResult runBenchmark(
@@ -44,24 +49,29 @@ public class BenchmarkCoordinatorService {
         boolean benchmarkModeStarted = false;
 
         try {
-            // Block new normal transactions and wait for ongoing ones.
-            executionGate.beginBenchmark();
-            benchmarkModeStarted = true;
+            databaseRoutingDataSource.verifyBenchmarkDatabaseAvailable();
 
-            // Restore identical starting balances.
-            accountService.resetBalancesToBaseline();
+            try (DatabaseRouteContext.Scope ignored =
+                         DatabaseRouteContext.useBenchmarkDatabase()) {
+                // Block new normal transactions and wait for ongoing ones.
+                executionGate.beginBenchmark();
+                benchmarkModeStarted = true;
 
-            // Execute internal simulation transactions.
-            TransactionSimulationResult result =
-                    simulatorService.simulateTransactions(
-                            totalTransactions,
-                            workerThreads
-                    );
+                // Restore identical starting balances.
+                accountService.resetBalancesToBaseline();
 
-            // Persist benchmark result.
-            benchmarkService.saveBenchmark(result);
+                // Execute internal simulation transactions.
+                TransactionSimulationResult result =
+                        simulatorService.simulateTransactions(
+                                totalTransactions,
+                                workerThreads
+                        );
 
-            return result;
+                // Persist benchmark result.
+                benchmarkService.saveBenchmark(result);
+
+                return result;
+            }
 
         } finally {
 
@@ -76,12 +86,23 @@ public class BenchmarkCoordinatorService {
     }
 
     public List<SimulationBenchmarkResult> getAllBenchmarks() {
-        return benchmarkService.getAllBenchmarks();
+        return withBenchmarkDatabase(benchmarkService::getAllBenchmarks);
     }
 
     public List<SimulationBenchmarkResult> getBenchmarksByWorkerCount(
             int workerThreads) {
 
-        return benchmarkService.getBenchmarksByWorkerCount(workerThreads);
+        return withBenchmarkDatabase(
+                () -> benchmarkService.getBenchmarksByWorkerCount(
+                        workerThreads));
+    }
+
+    private <T> T withBenchmarkDatabase(
+            java.util.function.Supplier<T> operation) {
+        databaseRoutingDataSource.verifyBenchmarkDatabaseAvailable();
+        try (DatabaseRouteContext.Scope ignored =
+                     DatabaseRouteContext.useBenchmarkDatabase()) {
+            return operation.get();
+        }
     }
 }

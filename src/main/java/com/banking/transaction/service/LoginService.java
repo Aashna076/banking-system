@@ -5,7 +5,6 @@ import com.banking.transaction.dto.LoginRequest;
 import com.banking.transaction.dto.LoginResponse;
 import com.banking.transaction.entity.User;
 import com.banking.transaction.repository.UserRepository;
-import com.banking.transaction.service.JwtService;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;

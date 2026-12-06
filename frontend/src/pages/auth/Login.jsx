@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { loginUser } from "../../services/api";
+import { getRequestErrorMessage, loginUser } from "../../services/api";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
@@ -60,11 +60,7 @@ function Login() {
         throw new Error("Unrecognized user role.");
       }
     } catch (err) {
-      setError(
-        err.message === "Failed to fetch"
-          ? "Cannot connect to server. Please check if backend is running."
-          : err.message
-      );
+      setError(getRequestErrorMessage(err));
     } finally {
       setLoading(false);
     }

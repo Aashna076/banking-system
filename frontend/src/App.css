@@ -396,6 +396,9 @@
   text-decoration: none;
   font-size: 13px;
   padding: 10px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
 }
 
 .admin-main {
@@ -2179,20 +2182,17 @@
   margin-top: 4px;
 }
 
-.admin-logout {
+.customer-logout {
   border: none;
   background: transparent;
-  cursor: pointer;
-}
-
-.customer-logout {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px;
+  padding: 10px 12px;
   color: #d0dce9;
   text-decoration: none;
   font-size: 13px;
+  cursor: pointer;
 }
 
 .customer-logout:hover {
@@ -2640,17 +2640,6 @@
   font-size: 13px;
 }
 
-.customer-placeholder-panel button {
-  margin-top: 15px;
-  padding: 11px 17px;
-  border: none;
-  border-radius: 8px;
-  background: #193b5e;
-  color: white;
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .customer-history-panel .customer-history-search button,
 .customer-history-panel .customer-history-clear {
   margin-top: 0;
@@ -2815,19 +2804,6 @@
   background: #193b5e;
   color: white;
   border-color: #193b5e;
-}
-
-.customer-logout {
-  border: none;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #d0dbea;
-  text-decoration: none;
-  font-size: 13px;
-  padding: 10px;
-  cursor: pointer;
 }
 
 

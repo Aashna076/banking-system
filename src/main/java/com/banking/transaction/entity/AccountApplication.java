@@ -13,6 +13,9 @@ public class AccountApplication {
     @Column(name = "application_id")
     private Long applicationId;
 
+    @Column(name = "application_reference", unique = true, length = 40)
+    private String applicationReference;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_id", nullable = false)
     private Customer customer;
@@ -35,6 +38,9 @@ public class AccountApplication {
     @Column(name = "created_at", insertable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @OneToOne(mappedBy = "application", fetch = FetchType.LAZY)
+    private Account account;
+
     public AccountApplication() {
     }
 
@@ -44,6 +50,14 @@ public class AccountApplication {
 
     public void setApplicationId(Long applicationId) {
         this.applicationId = applicationId;
+    }
+
+    public String getApplicationReference() {
+        return applicationReference;
+    }
+
+    public void setApplicationReference(String applicationReference) {
+        this.applicationReference = applicationReference;
     }
 
     public Customer getCustomer() {
@@ -88,5 +102,13 @@ public class AccountApplication {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Account getAccount() {
+        return account;
+    }
+
+    public void setAccount(Account account) {
+        this.account = account;
     }
 }

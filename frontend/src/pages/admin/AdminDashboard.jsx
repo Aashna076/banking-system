@@ -16,17 +16,12 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
+  formatApiError,
   getAdminDashboard,
   getPendingApplications,
   getBenchmarks,
   logoutUser,
 } from "../../services/api";
-
-function requestErrorMessage(error, fallbackPath) {
-  const status = error?.status ? `HTTP ${error.status}: ` : "";
-  const endpoint = error?.path || fallbackPath;
-  return `${status}${error?.message || "Request failed"} Endpoint: ${endpoint}`;
-}
 
 function AdminDashboard() {
   const navigate = useNavigate();
@@ -54,7 +49,7 @@ function AdminDashboard() {
         .catch((error) => {
           if (!cancelled) {
             setData(null);
-            setError(requestErrorMessage(error, path));
+            setError(formatApiError(error, path));
             if (error?.status === 401) {
               logoutUser();
               navigate("/login", { replace: true });

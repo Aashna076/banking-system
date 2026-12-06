@@ -1,6 +1,7 @@
 
 package com.banking.transaction.service;
 
+import com.banking.transaction.config.DatabaseRouteContext;
 import com.banking.transaction.dto.TransactionSimulationResult;
 import com.banking.transaction.entity.Account;
 
@@ -40,6 +41,18 @@ public class TransactionSimulatorService {
             int totalTransactions,
             int workerThreads) {
 
+        try (DatabaseRouteContext.Scope ignored =
+                     DatabaseRouteContext.useBenchmarkDatabase()) {
+            return simulateTransactionsInBenchmarkDatabase(
+                    totalTransactions,
+                    workerThreads);
+        }
+    }
+
+    private TransactionSimulationResult simulateTransactionsInBenchmarkDatabase(
+            int totalTransactions,
+            int workerThreads) {
+
         if (totalTransactions <= 0) {
             throw new IllegalArgumentException(
                     "Total transactions must be greater than zero");
@@ -62,10 +75,9 @@ public class TransactionSimulatorService {
                     "At least two accounts are required");
         }
 
-        List<SimulationInstruction> workload =
-                generateWorkload(totalTransactions, accountIds);
-
         String runId = UUID.randomUUID().toString();
+        List<SimulationInstruction> workload =
+                generateWorkload(totalTransactions, accountIds, runId);
 
         long successfulTransactions = 0;
         long failedTransactions = 0;
@@ -101,7 +113,9 @@ public class TransactionSimulatorService {
                     SimulationInstruction instruction = workload.get(i);
 
                     completionService.submit(() -> {
-                        try {
+                        try (DatabaseRouteContext.Scope ignored =
+                                     DatabaseRouteContext
+                                             .useBenchmarkDatabase()) {
                             executeInstruction(instruction, runId);
                             return true;
                         } catch (RuntimeException exception) {
@@ -139,14 +153,13 @@ public class TransactionSimulatorService {
             shutdownExecutorAndWait(executor);
         }
 
+        long elapsedNanos = System.nanoTime() - startTime;
         long totalTimeMillis =
-                TimeUnit.NANOSECONDS.toMillis(
-                        System.nanoTime() - startTime
-                );
-
-        double transactionsPerSecond = totalTimeMillis == 0
+                TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
+        double transactionsPerSecond = elapsedNanos <= 0
                 ? 0
-                : totalTransactions / (totalTimeMillis / 1000.0);
+                : totalTransactions
+                        / (elapsedNanos / 1_000_000_000.0);
 
         return new TransactionSimulationResult(
                 runId,
@@ -162,7 +175,8 @@ public class TransactionSimulatorService {
 
     private List<SimulationInstruction> generateWorkload(
             int totalTransactions,
-            List<Long> accountIds) {
+            List<Long> accountIds,
+            String runId) {
 
         Random random = new Random(WORKLOAD_SEED);
 
@@ -197,6 +211,7 @@ public class TransactionSimulatorService {
 
             workload.add(new SimulationInstruction(
                     i,
+                    "SIM-IDEM-" + runId + "-" + i,
                     operation,
                     sourceAccountId,
                     destinationAccountId,
@@ -219,6 +234,7 @@ public class TransactionSimulatorService {
             case 0:
                 executionService.executeSimulationDeposit(
                         reference,
+                        instruction.idempotencyKey(),
                         instruction.sourceAccountId(),
                         instruction.amount()
                 );
@@ -227,6 +243,7 @@ public class TransactionSimulatorService {
             case 1:
                 executionService.executeSimulationWithdrawal(
                         reference,
+                        instruction.idempotencyKey(),
                         instruction.sourceAccountId(),
                         instruction.amount()
                 );
@@ -235,6 +252,7 @@ public class TransactionSimulatorService {
             case 2:
                 executionService.executeSimulationTransfer(
                         reference,
+                        instruction.idempotencyKey(),
                         instruction.sourceAccountId(),
                         instruction.destinationAccountId(),
                         instruction.amount()
@@ -291,6 +309,7 @@ public class TransactionSimulatorService {
 
     private record SimulationInstruction(
             int number,
+            String idempotencyKey,
             int operation,
             Long sourceAccountId,
             Long destinationAccountId,

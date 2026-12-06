@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Wallet, Search, UserRound, CreditCard, CircleDollarSign } from "lucide-react";
-import { getAdminAccounts } from "../../services/api";
+import { formatApiError, getAdminAccounts } from "../../services/api";
 
 function AllAccounts() {
   const [search, setSearch] = useState("");
@@ -12,9 +12,7 @@ function AllAccounts() {
   useEffect(() => {
     getAdminAccounts()
       .then(setAccounts)
-      .catch((err) => setError(
-        `${err.message} Endpoint: ${err.path || "/admin/accounts"}`
-      ))
+      .catch((err) => setError(formatApiError(err, "/admin/accounts")))
       .finally(() => setLoading(false));
   }, []);
 

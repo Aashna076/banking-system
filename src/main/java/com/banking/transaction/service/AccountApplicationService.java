@@ -1,40 +1,39 @@
 
 package com.banking.transaction.service;
 
-import com.banking.transaction.entity.Account;
 import com.banking.transaction.entity.AccountApplication;
 import com.banking.transaction.entity.AccountApplicationStatus;
-import com.banking.transaction.entity.AccountStatus;
 import com.banking.transaction.entity.AccountType;
 import com.banking.transaction.entity.Customer;
 
 import com.banking.transaction.repository.AccountApplicationRepository;
-import com.banking.transaction.repository.AccountRepository;
 import com.banking.transaction.repository.CustomerRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDateTime;
 
 @Service
 public class AccountApplicationService {
 
+    private static final int MAX_ACCOUNT_NUMBER_ATTEMPTS = 5;
+
     private final AccountApplicationRepository applicationRepository;
     private final CustomerRepository customerRepository;
-    private final AccountRepository accountRepository;
+    private final AccountNumberApprovalAttempt approvalAttempt;
 
     public AccountApplicationService(
             AccountApplicationRepository applicationRepository,
             CustomerRepository customerRepository,
-            AccountRepository accountRepository) {
+            AccountNumberApprovalAttempt approvalAttempt) {
 
         this.applicationRepository = applicationRepository;
         this.customerRepository = customerRepository;
-        this.accountRepository = accountRepository;
+        this.approvalAttempt = approvalAttempt;
     }
 
     @Transactional
@@ -46,10 +45,21 @@ public class AccountApplicationService {
                 .orElseThrow(() ->
                         new IllegalArgumentException("Customer not found"));
 
+        if (!applicationRepository
+                .findByCustomerCustomerIdAndStatus(
+                        customerId,
+                        AccountApplicationStatus.PENDING)
+                .isEmpty()) {
+            throw new IllegalStateException(
+                    "A pending account application already exists");
+        }
+
         AccountApplication application = new AccountApplication();
         application.setCustomer(customer);
         application.setAccountType(accountType);
         application.setStatus(AccountApplicationStatus.PENDING);
+        application.setApplicationReference(
+                generateUniqueApplicationReference());
 
         return applicationRepository.save(application);
     }
@@ -69,34 +79,33 @@ public class AccountApplicationService {
                 .findByStatus(AccountApplicationStatus.PENDING);
     }
 
-    @Transactional
     public AccountApplication approveApplication(Long applicationId) {
-
-        AccountApplication application =
-                applicationRepository.findByIdForUpdate(applicationId)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Application not found"));
-
-        if (application.getStatus() != AccountApplicationStatus.PENDING) {
+        AccountApplication currentApplication =
+                applicationRepository.findById(applicationId)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Application not found"));
+        if (currentApplication.getStatus()
+                != AccountApplicationStatus.PENDING) {
             throw new IllegalStateException(
                     "Only pending applications can be approved");
         }
 
-        Account account = new Account();
-        account.setCustomer(application.getCustomer());
-        account.setAccountType(application.getAccountType());
-        account.setAccountNumber(generateUniqueAccountNumber());
-        account.setBalance(BigDecimal.ZERO);
-        account.setStatus(AccountStatus.ACTIVE);
+        for (int attempt = 0; attempt < MAX_ACCOUNT_NUMBER_ATTEMPTS; attempt++) {
+            String accountNumber = generateUniqueAccountNumber();
+            if (approvalAttempt.accountNumberExists(accountNumber)) {
+                continue;
+            }
+            try {
+                return approvalAttempt.approve(applicationId, accountNumber);
+            } catch (DataIntegrityViolationException exception) {
+                if (!approvalAttempt.accountNumberExists(accountNumber)) {
+                    throw exception;
+                }
+            }
+        }
 
-        accountRepository.save(account);
-
-        application.setStatus(AccountApplicationStatus.APPROVED);
-        application.setRejectionReason(null);
-        application.setReviewedAt(LocalDateTime.now());
-
-        return applicationRepository.save(application);
+        throw new IllegalStateException(
+                "Could not generate a unique account number after retries");
     }
 
     @Transactional
@@ -120,6 +129,9 @@ public class AccountApplicationService {
                     "Rejection reason is required");
         }
 
+        if (application.getCustomer() != null) {
+            application.getCustomer().getEmail();
+        }
         application.setStatus(AccountApplicationStatus.REJECTED);
         application.setRejectionReason(rejectionReason.trim());
         application.setReviewedAt(LocalDateTime.now());
@@ -128,18 +140,19 @@ public class AccountApplicationService {
     }
 
     private String generateUniqueAccountNumber() {
+        return "10" + UUID.randomUUID().toString().replace("-", "")
+                .substring(0, 14).toUpperCase();
+    }
 
-        String accountNumber;
-
-        do {
-            accountNumber = "10" +
-                    UUID.randomUUID()
-                            .toString()
-                            .replace("-", "")
-                            .substring(0, 14)
-                            .toUpperCase();
-        } while (accountRepository.existsByAccountNumber(accountNumber));
-
-        return accountNumber;
+    private String generateUniqueApplicationReference() {
+        for (int attempt = 0; attempt < MAX_ACCOUNT_NUMBER_ATTEMPTS; attempt++) {
+            String reference = "APP-" + UUID.randomUUID()
+                    .toString().replace("-", "").toUpperCase();
+            if (!applicationRepository.existsByApplicationReference(reference)) {
+                return reference;
+            }
+        }
+        throw new IllegalStateException(
+                "Could not generate a unique application reference after retries");
     }
 }

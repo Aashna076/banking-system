@@ -16,6 +16,7 @@ import {
 import CustomerLayout from "../../components/CustomerLayout";
 import CustomerTransactionRow from "../../components/CustomerTransactionRow";
 import {
+  formatApiError,
   getCustomerDashboard,
   getCustomerApplications,
   submitAccountApplication,
@@ -23,11 +24,6 @@ import {
   withdrawFromAccount,
   transferToAccount,
 } from "../../services/api";
-
-function apiFailureMessage(error, fallbackPath) {
-  const endpoint = error?.path || fallbackPath;
-  return `${error?.message || "Request failed"} Endpoint: ${endpoint}`;
-}
 
 function CustomerDashboard() {
   const navigate = useNavigate();
@@ -61,23 +57,12 @@ function CustomerDashboard() {
     amount: "",
   });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    setApplicationsError("");
-    const [dashboardResult, applicationsResult] = await Promise.allSettled([
-      getCustomerDashboard(),
-      getCustomerApplications(),
-    ]);
-
+  const applyLoadedData = useCallback((dashboardResult, applicationsResult) => {
     if (dashboardResult.status === "fulfilled") {
       setDashboard(dashboardResult.value);
     } else {
       setDashboard(null);
-      setError(apiFailureMessage(
-        dashboardResult.reason,
-        "/customer/dashboard"
-      ));
+      setError(formatApiError(dashboardResult.reason, "/customer/dashboard"));
       if (dashboardResult.reason.status === 401) {
         navigate("/login", { replace: true });
       }
@@ -86,17 +71,48 @@ function CustomerDashboard() {
       setApplications(applicationsResult.value);
     } else {
       setApplications([]);
-      setApplicationsError(apiFailureMessage(
-        applicationsResult.reason,
-        "/customer/applications"
-      ));
+      setApplicationsError(
+        formatApiError(applicationsResult.reason, "/customer/applications")
+      );
     }
-    setLoading(false);
   }, [navigate]);
 
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setApplicationsError("");
+    const [dashboardResult, applicationsResult] = await Promise.allSettled([
+      getCustomerDashboard(),
+      getCustomerApplications(),
+    ]);
+    applyLoadedData(dashboardResult, applicationsResult);
+    setLoading(false);
+  }, [applyLoadedData]);
+
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let cancelled = false;
+
+    Promise.allSettled([
+      getCustomerDashboard(),
+      getCustomerApplications(),
+    ])
+      .then(([dashboardResult, applicationsResult]) => {
+        if (!cancelled) {
+          setError("");
+          setApplicationsError("");
+          applyLoadedData(dashboardResult, applicationsResult);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyLoadedData]);
 
   const customerName = dashboard?.fullName || "Customer";
   const accounts = dashboard?.accounts || [];
@@ -138,7 +154,7 @@ function CustomerDashboard() {
       );
       await loadData();
     } catch (err) {
-      setError(apiFailureMessage(err, "/customer/applications"));
+      setError(formatApiError(err, "/customer/applications"));
       if (err.status === 401) {
         navigate("/login", { replace: true });
       }
@@ -150,7 +166,8 @@ function CustomerDashboard() {
     setMessage("");
     setError("");
 
-    const amount = Number(transactionForm.amount);
+    const rawAmount = String(transactionForm.amount || "").trim();
+    const amount = Number(rawAmount);
     if (!transactionForm.accountId) {
       setError("Select an account.");
       return;
@@ -159,10 +176,23 @@ function CustomerDashboard() {
       setError("Enter a positive transaction amount.");
       return;
     }
-    if (transactionAction === "TRANSFER" &&
-        !transactionForm.toAccountNumber.trim()) {
-      setError("Enter the destination account number.");
+    if (!/^\d{1,13}(\.\d{1,2})?$/.test(rawAmount)) {
+      setError("Amount must have at most 13 integer digits and 2 decimal places.");
       return;
+    }
+    if (transactionAction === "TRANSFER") {
+      const destinationNumber = transactionForm.toAccountNumber.trim();
+      if (!destinationNumber) {
+        setError("Enter the destination account number.");
+        return;
+      }
+      const selectedAccount = accounts.find(
+        (account) => String(account.accountId) === String(transactionForm.accountId)
+      );
+      if (selectedAccount && selectedAccount.accountNumber === destinationNumber) {
+        setError("Source and destination accounts must be different.");
+        return;
+      }
     }
 
     const idempotencyKey =
@@ -204,7 +234,7 @@ function CustomerDashboard() {
       setTransactionIdempotencyKey("");
       await loadData();
     } catch (err) {
-      setError(apiFailureMessage(
+      setError(formatApiError(
         err,
         `/customer/transactions/${transactionAction.toLowerCase()}`
       ));

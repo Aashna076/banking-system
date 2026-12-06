@@ -9,9 +9,14 @@ import java.time.LocalDateTime;
 
 public record AccountApplicationResponse(
         Long applicationId,
+        String applicationReference,
         Long customerId,
+        String customerName,
+        String email,
+        String phone,
         AccountType accountType,
         AccountApplicationStatus status,
+        String accountNumber,
         String rejectionReason,
         LocalDateTime reviewedAt,
         LocalDateTime createdAt
@@ -21,9 +26,16 @@ public record AccountApplicationResponse(
 
         return new AccountApplicationResponse(
                 application.getApplicationId(),
+                application.getApplicationReference(),
                 application.getCustomer().getCustomerId(),
+                application.getCustomer().getFirstName() + " "
+                        + application.getCustomer().getLastName(),
+                application.getCustomer().getEmail(),
+                application.getCustomer().getPhone(),
                 application.getAccountType(),
                 application.getStatus(),
+                application.getAccount() == null
+                        ? null : application.getAccount().getAccountNumber(),
                 application.getRejectionReason(),
                 application.getReviewedAt(),
                 application.getCreatedAt()

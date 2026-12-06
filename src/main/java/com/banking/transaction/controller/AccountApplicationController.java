@@ -4,9 +4,8 @@ package com.banking.transaction.controller;
 import com.banking.transaction.dto.AccountApplicationRequest;
 import com.banking.transaction.dto.AccountApplicationResponse;
 import com.banking.transaction.entity.AccountApplication;
-import com.banking.transaction.entity.User;
-import com.banking.transaction.repository.UserRepository;
 import com.banking.transaction.service.AccountApplicationService;
+import com.banking.transaction.service.AuthenticatedCustomerService;
 
 import jakarta.validation.Valid;
 
@@ -22,27 +21,13 @@ import java.util.List;
 public class AccountApplicationController {
 
     private final AccountApplicationService applicationService;
-    private final UserRepository userRepository;
+    private final AuthenticatedCustomerService authenticatedCustomerService;
 
     public AccountApplicationController(
             AccountApplicationService applicationService,
-            UserRepository userRepository) {
+            AuthenticatedCustomerService authenticatedCustomerService) {
         this.applicationService = applicationService;
-        this.userRepository = userRepository;
-    }
-
-    private Long getAuthenticatedCustomerId(Authentication authentication) {
-
-        User user = userRepository.findByEmail(authentication.getName())
-                .orElseThrow(() ->
-                        new IllegalArgumentException("User not found"));
-
-        if (user.getCustomer() == null) {
-            throw new IllegalStateException(
-                    "No customer profile linked to this user");
-        }
-
-        return user.getCustomer().getCustomerId();
+        this.authenticatedCustomerService = authenticatedCustomerService;
     }
 
     @PostMapping
@@ -50,7 +35,9 @@ public class AccountApplicationController {
             @Valid @RequestBody AccountApplicationRequest request,
             Authentication authentication) {
 
-        Long customerId = getAuthenticatedCustomerId(authentication);
+        Long customerId = authenticatedCustomerService
+                .getAuthenticatedCustomer(authentication)
+                .getCustomerId();
 
         AccountApplication application =
                 applicationService.submitApplication(
@@ -66,7 +53,9 @@ public class AccountApplicationController {
     public ResponseEntity<List<AccountApplicationResponse>> getMyApplications(
             Authentication authentication) {
 
-        Long customerId = getAuthenticatedCustomerId(authentication);
+        Long customerId = authenticatedCustomerService
+                .getAuthenticatedCustomer(authentication)
+                .getCustomerId();
 
         List<AccountApplicationResponse> applications =
                 applicationService.getCustomerApplications(customerId)

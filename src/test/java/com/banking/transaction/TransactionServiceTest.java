@@ -3,6 +3,8 @@ package com.banking.transaction;
 
 import com.banking.transaction.entity.Account;
 import com.banking.transaction.entity.AccountStatus;
+import com.banking.transaction.entity.AccountType;
+import com.banking.transaction.entity.Customer;
 import com.banking.transaction.entity.Transaction;
 import com.banking.transaction.entity.TransactionStatus;
 import com.banking.transaction.entity.TransactionType;
@@ -10,6 +12,7 @@ import com.banking.transaction.entity.TransactionAuditLog;
 import com.banking.transaction.entity.AuditResult;
 
 import com.banking.transaction.exception.InsufficientBalanceException;
+import com.banking.transaction.exception.InvalidTransactionException;
 
 import com.banking.transaction.repository.AccountRepository;
 import com.banking.transaction.repository.TransactionRepository;
@@ -26,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -125,6 +129,24 @@ class TransactionServiceTest {
         verify(transactionRepository, never()).save(any(Transaction.class));
         verify(auditLogRepository, never()).save(any(TransactionAuditLog.class));
     }
+
+    @Test
+    void rejectsAmountsThatCannotBeStoredExactlyAsCurrency() {
+        for (BigDecimal amount : List.of(
+                new BigDecimal("1.001"),
+                new BigDecimal("10000000000000.00"))) {
+            assertThrows(
+                    InvalidTransactionException.class,
+                    () -> transactionService.deposit(
+                            "TXN-INVALID-AMOUNT", 1L, amount));
+        }
+
+        verifyNoInteractions(
+                transactionRepository,
+                accountRepository,
+                auditLogRepository);
+    }
+
     @Test
 void duplicateTransactionShouldBeRejected() {
 
@@ -191,6 +213,214 @@ void transferShouldUpdateBothAccountBalances() {
 
     verify(auditLogRepository, times(2))
             .save(any(TransactionAuditLog.class));
+}
+
+@Test
+void currentToSavingsTransferBetweenAccountsOfSameCustomerShouldSucceed() {
+    Customer owner = new Customer();
+    owner.setCustomerId(10L);
+    account.setAccountType(AccountType.CURRENT);
+    account.setCustomer(owner);
+
+    Account savings = transferAccount(
+            2L, "SAVINGS-2", AccountType.SAVINGS, owner,
+            new BigDecimal("5000.00"));
+    when(transactionRepository.existsByTransactionReference("TXN-OWN-1"))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(account));
+    when(accountRepository.findByIdForUpdate(2L))
+            .thenReturn(Optional.of(savings));
+    when(transactionRepository.save(any(Transaction.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+    Transaction result = transactionService.transfer(
+            "TXN-OWN-1", "KEY-OWN-1", 1L, 2L,
+            new BigDecimal("2000.00"));
+
+    assertEquals(new BigDecimal("8000.00"), account.getBalance());
+    assertEquals(new BigDecimal("7000.00"), savings.getBalance());
+    assertEquals(account, result.getFromAccount());
+    assertEquals(savings, result.getToAccount());
+    assertEquals("TXN-OWN-1", result.getTransactionReference());
+    assertEquals("KEY-OWN-1", result.getIdempotencyKey());
+    assertEquals(TransactionType.TRANSFER, result.getTransactionType());
+    verify(transactionRepository, times(1)).save(any(Transaction.class));
+    verify(auditLogRepository, times(2)).save(any(TransactionAuditLog.class));
+}
+
+@Test
+void savingsToCurrentTransferBetweenAccountsOfSameCustomerShouldLockById() {
+    Customer owner = new Customer();
+    owner.setCustomerId(10L);
+    account.setAccountId(2L);
+    account.setAccountType(AccountType.SAVINGS);
+    account.setCustomer(owner);
+
+    Account current = transferAccount(
+            1L, "CURRENT-1", AccountType.CURRENT, owner,
+            new BigDecimal("5000.00"));
+    when(transactionRepository.existsByTransactionReference("TXN-OWN-2"))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(current));
+    when(accountRepository.findByIdForUpdate(2L))
+            .thenReturn(Optional.of(account));
+    when(transactionRepository.save(any(Transaction.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+    Transaction result = transactionService.transfer(
+            "TXN-OWN-2", "KEY-OWN-2", 2L, 1L,
+            new BigDecimal("1000.00"));
+
+    assertEquals(new BigDecimal("9000.00"), account.getBalance());
+    assertEquals(new BigDecimal("6000.00"), current.getBalance());
+    assertEquals(account, result.getFromAccount());
+    assertEquals(current, result.getToAccount());
+
+    org.mockito.InOrder lockOrder = inOrder(accountRepository);
+    lockOrder.verify(accountRepository).findByIdForUpdate(1L);
+    lockOrder.verify(accountRepository).findByIdForUpdate(2L);
+}
+
+@Test
+void transferShouldSupportAccountsOwnedByDifferentCustomers() {
+    Customer sourceOwner = new Customer();
+    sourceOwner.setCustomerId(10L);
+    account.setCustomer(sourceOwner);
+
+    Customer destinationOwner = new Customer();
+    destinationOwner.setCustomerId(11L);
+    Account destination = transferAccount(
+            2L, "OTHER-CUSTOMER", AccountType.SAVINGS, destinationOwner,
+            BigDecimal.ZERO);
+    when(transactionRepository.existsByTransactionReference("TXN-OTHER"))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(account));
+    when(accountRepository.findByIdForUpdate(2L))
+            .thenReturn(Optional.of(destination));
+    when(transactionRepository.save(any(Transaction.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+    Transaction result = transactionService.transfer(
+            "TXN-OTHER", 1L, 2L, new BigDecimal("250.00"));
+
+    assertEquals(new BigDecimal("9750.00"), account.getBalance());
+    assertEquals(new BigDecimal("250.00"), destination.getBalance());
+    assertEquals(account, result.getFromAccount());
+    assertEquals(destination, result.getToAccount());
+}
+
+@Test
+void transferShouldRejectInsufficientBalanceWithoutSaving() {
+    Account destination = transferAccount(
+            2L, "ACC1002", AccountType.SAVINGS, null,
+            new BigDecimal("5000.00"));
+    when(transactionRepository.existsByTransactionReference("TXN-LOW"))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(account));
+    when(accountRepository.findByIdForUpdate(2L))
+            .thenReturn(Optional.of(destination));
+
+    assertThrows(InsufficientBalanceException.class,
+            () -> transactionService.transfer(
+                    "TXN-LOW", 1L, 2L, new BigDecimal("15000.00")));
+
+    assertEquals(new BigDecimal("10000.00"), account.getBalance());
+    assertEquals(new BigDecimal("5000.00"), destination.getBalance());
+    verify(transactionRepository, never()).save(any(Transaction.class));
+    verify(auditLogRepository, never()).save(any(TransactionAuditLog.class));
+}
+
+@Test
+void transferShouldRejectInactiveSourceAndDestination() {
+    Account destination = transferAccount(
+            2L, "ACC1002", AccountType.SAVINGS, null,
+            new BigDecimal("5000.00"));
+    when(transactionRepository.existsByTransactionReference(anyString()))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(account));
+    when(accountRepository.findByIdForUpdate(2L))
+            .thenReturn(Optional.of(destination));
+
+    account.setStatus(AccountStatus.FROZEN);
+    assertThrows(InvalidTransactionException.class,
+            () -> transactionService.transfer(
+                    "TXN-INACTIVE-SOURCE", 1L, 2L,
+                    new BigDecimal("100.00")));
+
+    account.setStatus(AccountStatus.ACTIVE);
+    destination.setStatus(AccountStatus.FROZEN);
+    assertThrows(InvalidTransactionException.class,
+            () -> transactionService.transfer(
+                    "TXN-INACTIVE-DESTINATION", 1L, 2L,
+                    new BigDecimal("100.00")));
+
+    verify(transactionRepository, never()).save(any(Transaction.class));
+}
+
+@Test
+void transferShouldRejectSameSourceAndDestinationAccount() {
+    assertThrows(InvalidTransactionException.class,
+            () -> transactionService.transfer(
+                    "TXN-SAME", 1L, 1L, new BigDecimal("100.00")));
+
+    verify(accountRepository, never()).findByIdForUpdate(anyLong());
+    verify(transactionRepository, never()).save(any(Transaction.class));
+}
+
+@Test
+void depositAndWithdrawShouldRejectInactiveAccounts() {
+    account.setStatus(AccountStatus.FROZEN);
+    when(transactionRepository.existsByTransactionReference(anyString()))
+            .thenReturn(false);
+    when(accountRepository.findByIdForUpdate(1L))
+            .thenReturn(Optional.of(account));
+
+    assertThrows(InvalidTransactionException.class,
+            () -> transactionService.deposit(
+                    "TXN-INACTIVE-DEP", 1L, new BigDecimal("100.00")));
+    assertThrows(InvalidTransactionException.class,
+            () -> transactionService.withdraw(
+                    "TXN-INACTIVE-WD", 1L, new BigDecimal("100.00")));
+
+    assertEquals(new BigDecimal("10000.00"), account.getBalance());
+    verify(transactionRepository, never()).save(any(Transaction.class));
+    verify(auditLogRepository, never()).save(any(TransactionAuditLog.class));
+}
+
+@Test
+void withdrawAndTransferShouldRejectNonPositiveAmounts() {
+    for (BigDecimal invalidAmount : List.of(
+            BigDecimal.ZERO, new BigDecimal("-50.00"))) {
+        assertThrows(InvalidTransactionException.class,
+                () -> transactionService.withdraw(
+                        "TXN-BAD-WD", 1L, invalidAmount));
+        assertThrows(InvalidTransactionException.class,
+                () -> transactionService.transfer(
+                        "TXN-BAD-TR", 1L, 2L, invalidAmount));
+    }
+
+    verifyNoInteractions(accountRepository, transactionRepository, auditLogRepository);
+}
+
+private Account transferAccount(
+        Long id,
+        String number,
+        AccountType type,
+        Customer owner,
+        BigDecimal balance) {
+    Account transferAccount = new Account();
+    transferAccount.setAccountId(id);
+    transferAccount.setAccountNumber(number);
+    transferAccount.setAccountType(type);
+    transferAccount.setCustomer(owner);
+    transferAccount.setBalance(balance);
+    transferAccount.setStatus(AccountStatus.ACTIVE);
+    return transferAccount;
 }
 }
 

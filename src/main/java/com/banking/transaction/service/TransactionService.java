@@ -46,46 +46,13 @@ public class TransactionService {
             String transactionReference,
             Long accountId,
             BigDecimal amount) {
-
-        long startTime = System.nanoTime();
-
-        validateTransaction(transactionReference, amount);
-        checkDuplicateTransaction(transactionReference);
-
-        Account account = accountRepository.findByIdForUpdate(accountId)
-                .orElseThrow(() ->
-                        new AccountNotFoundException(
-                                "Account not found: " + accountId));
-
-        validateActiveAccount(account);
-
-        account.setBalance(account.getBalance().add(amount));
-
-        Transaction transaction = new Transaction();
-        transaction.setTransactionReference(transactionReference);
-        transaction.setToAccount(account);
-        transaction.setTransactionType(TransactionType.DEPOSIT);
-        transaction.setAmount(amount);
-        transaction.setStatus(TransactionStatus.SUCCESS);
-
-        Transaction savedTransaction = transactionRepository.save(transaction);
-
-        saveAuditLog(
-                savedTransaction,
-                account,
-                "DEPOSIT",
-                AuditResult.SUCCESS,
-                null,
-                getDuration(startTime)
-        );
-
-        return savedTransaction;
+        return deposit(transactionReference, null, accountId, amount);
     }
 
-    // Withdraw money from an account
     @Transactional
-    public Transaction withdraw(
+    public Transaction deposit(
             String transactionReference,
+            String idempotencyKey,
             Long accountId,
             BigDecimal amount) {
 
@@ -94,12 +61,42 @@ public class TransactionService {
         validateTransaction(transactionReference, amount);
         checkDuplicateTransaction(transactionReference);
 
-        Account account = accountRepository.findByIdForUpdate(accountId)
-                .orElseThrow(() ->
-                        new AccountNotFoundException(
-                                "Account not found: " + accountId));
+        Account account = lockActiveAccount(accountId);
+        account.setBalance(account.getBalance().add(amount));
 
-        validateActiveAccount(account);
+        return recordSuccessfulTransaction(
+                transactionReference,
+                idempotencyKey,
+                null,
+                account,
+                TransactionType.DEPOSIT,
+                amount,
+                startTime,
+                account);
+    }
+
+    // Withdraw money from an account
+    @Transactional
+    public Transaction withdraw(
+            String transactionReference,
+            Long accountId,
+            BigDecimal amount) {
+        return withdraw(transactionReference, null, accountId, amount);
+    }
+
+    @Transactional
+    public Transaction withdraw(
+            String transactionReference,
+            String idempotencyKey,
+            Long accountId,
+            BigDecimal amount) {
+
+        long startTime = System.nanoTime();
+
+        validateTransaction(transactionReference, amount);
+        checkDuplicateTransaction(transactionReference);
+
+        Account account = lockActiveAccount(accountId);
 
         if (account.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(
@@ -108,31 +105,32 @@ public class TransactionService {
 
         account.setBalance(account.getBalance().subtract(amount));
 
-        Transaction transaction = new Transaction();
-        transaction.setTransactionReference(transactionReference);
-        transaction.setFromAccount(account);
-        transaction.setTransactionType(TransactionType.WITHDRAWAL);
-        transaction.setAmount(amount);
-        transaction.setStatus(TransactionStatus.SUCCESS);
-
-        Transaction savedTransaction = transactionRepository.save(transaction);
-
-        saveAuditLog(
-                savedTransaction,
+        return recordSuccessfulTransaction(
+                transactionReference,
+                idempotencyKey,
                 account,
-                "WITHDRAWAL",
-                AuditResult.SUCCESS,
                 null,
-                getDuration(startTime)
-        );
-
-        return savedTransaction;
+                TransactionType.WITHDRAWAL,
+                amount,
+                startTime,
+                account);
     }
 
     // Transfer money between two accounts
     @Transactional
     public Transaction transfer(
             String transactionReference,
+            Long fromAccountId,
+            Long toAccountId,
+            BigDecimal amount) {
+        return transfer(
+                transactionReference, null, fromAccountId, toAccountId, amount);
+    }
+
+    @Transactional
+    public Transaction transfer(
+            String transactionReference,
+            String idempotencyKey,
             Long fromAccountId,
             Long toAccountId,
             BigDecimal amount) {
@@ -153,15 +151,8 @@ public class TransactionService {
         Long firstAccountId = Math.min(fromAccountId, toAccountId);
         Long secondAccountId = Math.max(fromAccountId, toAccountId);
 
-        Account firstAccount = accountRepository
-                .findByIdForUpdate(firstAccountId)
-                .orElseThrow(() -> new AccountNotFoundException(
-                        "Account not found: " + firstAccountId));
-
-        Account secondAccount = accountRepository
-                .findByIdForUpdate(secondAccountId)
-                .orElseThrow(() -> new AccountNotFoundException(
-                        "Account not found: " + secondAccountId));
+        Account firstAccount = lockActiveAccount(firstAccountId);
+        Account secondAccount = lockActiveAccount(secondAccountId);
 
         Account fromAccount = fromAccountId.equals(firstAccountId)
                 ? firstAccount : secondAccount;
@@ -169,50 +160,66 @@ public class TransactionService {
         Account toAccount = toAccountId.equals(firstAccountId)
                 ? firstAccount : secondAccount;
 
-        validateActiveAccount(fromAccount);
-        validateActiveAccount(toAccount);
-
         if (fromAccount.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(
                     "Insufficient balance in source account: "
                             + fromAccountId);
         }
 
-        // Update both account balances
-        fromAccount.setBalance(
-                fromAccount.getBalance().subtract(amount));
+        fromAccount.setBalance(fromAccount.getBalance().subtract(amount));
+        toAccount.setBalance(toAccount.getBalance().add(amount));
 
-        toAccount.setBalance(
-                toAccount.getBalance().add(amount));
+        return recordSuccessfulTransaction(
+                transactionReference,
+                idempotencyKey,
+                fromAccount,
+                toAccount,
+                TransactionType.TRANSFER,
+                amount,
+                startTime,
+                fromAccount,
+                toAccount);
+    }
+
+    private Account lockActiveAccount(Long accountId) {
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new AccountNotFoundException(
+                        "Account not found: " + accountId));
+        validateActiveAccount(account);
+        return account;
+    }
+
+    private Transaction recordSuccessfulTransaction(
+            String transactionReference,
+            String idempotencyKey,
+            Account fromAccount,
+            Account toAccount,
+            TransactionType type,
+            BigDecimal amount,
+            long startTime,
+            Account... auditedAccounts) {
 
         Transaction transaction = new Transaction();
-
         transaction.setTransactionReference(transactionReference);
+        transaction.setIdempotencyKey(idempotencyKey);
         transaction.setFromAccount(fromAccount);
         transaction.setToAccount(toAccount);
-        transaction.setTransactionType(TransactionType.TRANSFER);
+        transaction.setTransactionType(type);
         transaction.setAmount(amount);
         transaction.setStatus(TransactionStatus.SUCCESS);
 
         Transaction savedTransaction = transactionRepository.save(transaction);
+        long durationMs = elapsedMillis(startTime);
 
-        saveAuditLog(
-                savedTransaction,
-                fromAccount,
-                "TRANSFER",
-                AuditResult.SUCCESS,
-                null,
-                getDuration(startTime)
-        );
-
-        saveAuditLog(
-                savedTransaction,
-                toAccount,
-                "TRANSFER",
-                AuditResult.SUCCESS,
-                null,
-                getDuration(startTime)
-        );
+        for (Account auditedAccount : auditedAccounts) {
+            saveAuditLog(
+                    savedTransaction,
+                    auditedAccount,
+                    type.name(),
+                    AuditResult.SUCCESS,
+                    null,
+                    durationMs);
+        }
 
         return savedTransaction;
     }
@@ -239,8 +246,7 @@ public class TransactionService {
         auditLogRepository.save(auditLog);
     }
 
-    // Calculate processing duration in milliseconds
-    private long getDuration(long startTime) {
+    static long elapsedMillis(long startTime) {
         return (System.nanoTime() - startTime) / 1_000_000;
     }
 
@@ -249,17 +255,28 @@ public class TransactionService {
             String transactionReference,
             BigDecimal amount) {
 
-        if (transactionReference == null ||
-                transactionReference.isBlank()) {
+        if (transactionReference == null
+                || transactionReference.isBlank()
+                || transactionReference.length() > 50) {
 
             throw new InvalidTransactionException(
-                    "Transaction reference cannot be empty");
+                    "Transaction reference must contain 1 to 50 characters");
         }
 
+        if (!isPersistableAmount(amount)) {
+            throw new InvalidTransactionException(
+                    "Transaction amount must be positive with at most "
+                            + "13 integer digits and 2 decimal places");
+        }
+    }
+
+    static boolean isPersistableAmount(BigDecimal amount) {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new InvalidTransactionException(
-                    "Transaction amount must be greater than zero");
+            return false;
         }
+        BigDecimal normalized = amount.stripTrailingZeros();
+        return normalized.scale() <= 2
+                && normalized.precision() - normalized.scale() <= 13;
     }
 
     // Check duplicate transaction reference
@@ -276,7 +293,7 @@ public class TransactionService {
 
         if (account.getStatus() != AccountStatus.ACTIVE) {
             throw new InvalidTransactionException(
-                    "Account is not active: " + account.getAccountNumber());
+                    "Account is not active");
         }
     }
 }

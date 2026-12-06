@@ -1,16 +1,46 @@
-# React + Vite
+# Banking System Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React and Vite frontend provides the customer and administrator portals for the Banking Transaction Processing System. See the [root README](../README.md) for system architecture, database setup, backend startup, REST API documentation, and security configuration.
 
-Currently, two official plugins are available:
+## Requirements
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js and npm
+- Spring Boot backend running at `http://localhost:8080`
 
-## React Compiler
+## Tech Stack and Dependencies
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React 19 + React DOM (`react`, `react-dom`)
+- React Router (`react-router-dom`)
+- Lucide Icons (`lucide-react`)
+- Vite 8 (`vite`, `@vitejs/plugin-react`)
+- ESLint (`eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`)
 
-## Expanding the ESLint configuration
+## Environment Configuration
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+The API client defaults to `http://localhost:8080/api`. To override it, copy [`.env.example`](.env.example) to `frontend/.env.local`:
+
+```text
+VITE_API_BASE_URL=http://localhost:8080/api
+```
+
+Never place database credentials, JWT secrets, or admin passwords in `VITE_` variables; those values are bundled into browser code.
+
+## Development Setup
+
+Run from `frontend/`:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open the Vite URL printed in the terminal (normally `http://localhost:5173`). The frontend sends JWT bearer tokens to protected endpoints; route guards complement, and do not replace, backend authorization.
+
+## Available Scripts
+
+| Script | Command | Description |
+|---|---|---|
+| Development server | `npm run dev` | Starts Vite dev server with hot module replacement |
+| Production build | `npm run build` | Builds optimized static assets into `dist/` |
+| Lint check | `npm run lint` | Runs ESLint across `src/` |
+| Preview build | `npm run preview` | Serves the production `dist/` bundle locally |

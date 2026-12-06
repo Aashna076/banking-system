@@ -6,10 +6,10 @@ import com.banking.transaction.repository.AccountRepository;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class AccountService {
@@ -25,24 +25,15 @@ public class AccountService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    public Optional<Account> getAccountById(Long accountId) {
-        return accountRepository.findById(accountId);
-    }
-
-    public Optional<Account> getAccountByNumber(String accountNumber) {
-        return accountRepository.findByAccountNumber(accountNumber);
-    }
-
+    @Transactional(
+            propagation = Propagation.REQUIRES_NEW,
+            readOnly = true)
     public List<Account> getAllAccounts() {
         return accountRepository.findAll();
     }
 
-    public List<Account> getAccountsByCustomer(Long customerId) {
-        return accountRepository.findByCustomerCustomerId(customerId);
-    }
-
     // Reset account balances using the dedicated benchmark baseline.
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void resetBalancesToBaseline() {
 
         Integer missingBaselines = jdbcTemplate.queryForObject(

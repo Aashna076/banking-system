@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChartNoAxesCombined, Clock, CheckCircle, XCircle, Zap, Cpu, Activity, TrendingUp } from "lucide-react";
-import { getBenchmarks, runBenchmark } from "../../services/api";
+import { formatApiError, getBenchmarks, runBenchmark } from "../../services/api";
 
 function Performance() {
   const [benchmarks, setBenchmarks] = useState([]);
@@ -18,16 +18,36 @@ function Performance() {
     try {
       setBenchmarks(await getBenchmarks());
     } catch (err) {
-      setHistoryError(
-        `${err.message} Endpoint: ${err.path || "/simulation/benchmarks"}`
-      );
+      setHistoryError(formatApiError(err, "/simulation/benchmarks"));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadBenchmarks();
+    let cancelled = false;
+
+    getBenchmarks()
+      .then((data) => {
+        if (!cancelled) {
+          setBenchmarks(data);
+          setHistoryError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setHistoryError(formatApiError(err, "/simulation/benchmarks"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleRun = async () => {
@@ -57,9 +77,7 @@ function Performance() {
       setMessage("Benchmark completed and saved.");
       await loadBenchmarks();
     } catch (err) {
-      setError(
-        `${err.message} Endpoint: ${err.path || "/simulation/run"}`
-      );
+      setError(formatApiError(err, "/simulation/run"));
     } finally {
       setRunning(false);
     }

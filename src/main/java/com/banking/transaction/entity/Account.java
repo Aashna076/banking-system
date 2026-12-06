@@ -18,6 +18,10 @@ public class Account {
     @JoinColumn(name = "customer_id", nullable = false)
     private Customer customer;
 
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "application_id", unique = true)
+    private AccountApplication application;
+
     @Column(name = "account_number", nullable = false, unique = true, length = 20)
     private String accountNumber;
 
@@ -55,6 +59,14 @@ public class Account {
 
     public void setCustomer(Customer customer) {
         this.customer = customer;
+    }
+
+    public AccountApplication getApplication() {
+        return application;
+    }
+
+    public void setApplication(AccountApplication application) {
+        this.application = application;
     }
 
     public String getAccountNumber() {

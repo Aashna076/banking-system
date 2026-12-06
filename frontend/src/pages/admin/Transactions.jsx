@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowLeftRight, Search, ArrowDownLeft, ArrowUpRight, Repeat, Clock, CheckCircle, XCircle, IndianRupee } from "lucide-react";
-import { getAdminTransactions } from "../../services/api";
+import { formatApiError, getAdminTransactions } from "../../services/api";
 
 function Transactions() {
   const [search, setSearch] = useState("");
@@ -13,9 +13,7 @@ function Transactions() {
   useEffect(() => {
     getAdminTransactions()
       .then(setTransactions)
-      .catch((err) => setError(
-        `${err.message} Endpoint: ${err.path || "/admin/transactions"}`
-      ))
+      .catch((err) => setError(formatApiError(err, "/admin/transactions")))
       .finally(() => setLoading(false));
   }, []);
 

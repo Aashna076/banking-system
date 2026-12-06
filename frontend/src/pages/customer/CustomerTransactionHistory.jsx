@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import CustomerLayout from "../../components/CustomerLayout";
 import CustomerTransactionRow from "../../components/CustomerTransactionRow";
 import {
+  formatApiError,
   getCustomerDashboard,
   getCustomerTransactions,
 } from "../../services/api";
@@ -39,11 +40,7 @@ function CustomerTransactionHistory() {
         setError("No transaction found for this reference.");
       }
     } catch (requestError) {
-      setError(
-        `${requestError.message} Endpoint: ${
-          requestError.path || "/customer/transactions"
-        }`
-      );
+      setError(formatApiError(requestError, "/customer/transactions"));
       if (requestError.status === 401) {
         navigate("/login", { replace: true });
       }
@@ -67,9 +64,7 @@ function CustomerTransactionHistory() {
         } else {
           setDashboard(null);
           setDashboardError(
-            `${dashboardResult.reason.message} Endpoint: ${
-              dashboardResult.reason.path || "/customer/dashboard"
-            }`
+            formatApiError(dashboardResult.reason, "/customer/dashboard")
           );
           if (dashboardResult.reason.status === 401) {
             navigate("/login", { replace: true });
@@ -80,9 +75,7 @@ function CustomerTransactionHistory() {
         } else {
           setTransactionPage(null);
           setError(
-            `${historyResult.reason.message} Endpoint: ${
-              historyResult.reason.path || "/customer/transactions"
-            }`
+            formatApiError(historyResult.reason, "/customer/transactions")
           );
         }
         if (

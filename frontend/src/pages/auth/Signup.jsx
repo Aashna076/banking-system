@@ -13,7 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { registerUser } from "../../services/api";
+import { getRequestErrorMessage, registerUser } from "../../services/api";
 
 function Signup() {
   const [showPassword, setShowPassword] = useState(false);
@@ -81,11 +81,7 @@ function Signup() {
       }, 1500);
 
     } catch (err) {
-      setError(
-        err.message === "Failed to fetch"
-          ? "Cannot connect to server. Please check if backend is running."
-          : err.message
-      );
+      setError(getRequestErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -130,6 +126,7 @@ function Signup() {
                     id="firstName"
                     name="firstName"
                     placeholder="First name"
+                    maxLength={50}
                     value={formData.firstName}
                     onChange={handleChange}
                     required
@@ -144,6 +141,7 @@ function Signup() {
                     id="lastName"
                     name="lastName"
                     placeholder="Last name"
+                    maxLength={50}
                     value={formData.lastName}
                     onChange={handleChange}
                     required
@@ -160,6 +158,7 @@ function Signup() {
                 type="email"
                 name="email"
                 placeholder="Enter your email"
+                maxLength={100}
                 value={formData.email}
                 onChange={handleChange}
                 required
@@ -174,6 +173,7 @@ function Signup() {
                 type="tel"
                 name="phone"
                 placeholder="Enter your phone number"
+                maxLength={15}
                 value={formData.phone}
                 onChange={handleChange}
                 required
@@ -188,6 +188,7 @@ function Signup() {
                 type={showPassword ? "text" : "password"}
                 name="password"
                 placeholder="Minimum 8 characters"
+                maxLength={72}
                 value={formData.password}
                 onChange={handleChange}
                 required
@@ -211,6 +212,7 @@ function Signup() {
                 type="password"
                 name="confirmPassword"
                 placeholder="Re-enter your password"
+                maxLength={72}
                 value={formData.confirmPassword}
                 onChange={handleChange}
                 required

@@ -6,6 +6,7 @@ import com.banking.transaction.entity.SimulationBenchmarkResult;
 import com.banking.transaction.repository.SimulationBenchmarkResultRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -20,7 +21,7 @@ public class SimulationBenchmarkService {
         this.benchmarkRepository = benchmarkRepository;
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public SimulationBenchmarkResult saveBenchmark(
             TransactionSimulationResult result) {
 
@@ -70,12 +71,16 @@ public class SimulationBenchmarkService {
         return benchmarkRepository.save(benchmark);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(
+            propagation = Propagation.REQUIRES_NEW,
+            readOnly = true)
     public List<SimulationBenchmarkResult> getAllBenchmarks() {
         return benchmarkRepository.findAllByOrderByCreatedAtDesc();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(
+            propagation = Propagation.REQUIRES_NEW,
+            readOnly = true)
     public List<SimulationBenchmarkResult> getBenchmarksByWorkerCount(
             int workerThreads) {
 

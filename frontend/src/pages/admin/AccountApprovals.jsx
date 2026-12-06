@@ -10,6 +10,7 @@ import {
   Phone,
 } from "lucide-react";
 import {
+  formatApiError,
   getAdminDashboard,
   getPendingApplications,
   approveApplication,
@@ -27,42 +28,47 @@ function AccountApprovals() {
   const [applicationsError, setApplicationsError] = useState("");
   const [countsError, setCountsError] = useState("");
   const [rejectingId, setRejectingId] = useState(null);
+  const [processingId, setProcessingId] = useState(null);
   const [reason, setReason] = useState("");
+
+  const fetchApplicationData = async () => {
+    const [applicationsResult, dashboardResult] = await Promise.allSettled([
+      getPendingApplications(),
+      getAdminDashboard(),
+    ]);
+    return { applicationsResult, dashboardResult };
+  };
+
+  const applyApplicationData = ({ applicationsResult, dashboardResult }) => {
+    if (applicationsResult.status === "fulfilled") {
+      setApplications(applicationsResult.value);
+      setApplicationsError("");
+    } else {
+      setApplications([]);
+      setApplicationsError(
+        formatApiError(applicationsResult.reason, "/admin/applications/pending")
+      );
+    }
+    if (dashboardResult.status === "fulfilled") {
+      setApplicationCounts({
+        pending: dashboardResult.value.pendingApplications,
+        approved: dashboardResult.value.approvedApplications,
+        rejected: dashboardResult.value.rejectedApplications,
+      });
+      setCountsError("");
+    } else {
+      setApplicationCounts(null);
+      setCountsError(
+        formatApiError(dashboardResult.reason, "/admin/dashboard")
+      );
+    }
+  };
 
   const loadApplications = async () => {
     setLoading(true);
     setCountsLoading(true);
     try {
-      const [applicationsResult, dashboardResult] = await Promise.allSettled([
-        getPendingApplications(),
-        getAdminDashboard(),
-      ]);
-      if (applicationsResult.status === "fulfilled") {
-        setApplications(applicationsResult.value);
-        setApplicationsError("");
-      } else {
-        setApplications([]);
-        setApplicationsError(
-          `${applicationsResult.reason.message} Endpoint: ${
-            applicationsResult.reason.path || "/admin/applications/pending"
-          }`
-        );
-      }
-      if (dashboardResult.status === "fulfilled") {
-        setApplicationCounts({
-          pending: dashboardResult.value.pendingApplications,
-          approved: dashboardResult.value.approvedApplications,
-          rejected: dashboardResult.value.rejectedApplications,
-        });
-        setCountsError("");
-      } else {
-        setApplicationCounts(null);
-        setCountsError(
-          `${dashboardResult.reason.message} Endpoint: ${
-            dashboardResult.reason.path || "/admin/dashboard"
-          }`
-        );
-      }
+      applyApplicationData(await fetchApplicationData());
     } finally {
       setLoading(false);
       setCountsLoading(false);
@@ -70,23 +76,39 @@ function AccountApprovals() {
   };
 
   useEffect(() => {
-    loadApplications();
+    let cancelled = false;
+
+    fetchApplicationData()
+      .then((result) => {
+        if (!cancelled) {
+          applyApplicationData(result);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+          setCountsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleApprove = async (id) => {
     if (!window.confirm("Approve this account application?")) return;
     setMessage("");
     setError("");
+    setProcessingId(id);
     try {
       await approveApplication(id);
       setMessage("Application approved.");
       await loadApplications();
     } catch (err) {
-      setError(
-        `${err.message} Endpoint: ${
-          err.path || `/admin/applications/${id}/approve`
-        }`
-      );
+      setError(formatApiError(err, `/admin/applications/${id}/approve`));
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -97,6 +119,7 @@ function AccountApprovals() {
     }
     setMessage("");
     setError("");
+    setProcessingId(id);
     try {
       await rejectApplication(id, reason.trim());
       setMessage("Application rejected.");
@@ -104,11 +127,9 @@ function AccountApprovals() {
       setReason("");
       await loadApplications();
     } catch (err) {
-      setError(
-        `${err.message} Endpoint: ${
-          err.path || `/admin/applications/${id}/reject`
-        }`
-      );
+      setError(formatApiError(err, `/admin/applications/${id}/reject`));
+    } finally {
+      setProcessingId(null);
     }
   };
 
@@ -169,14 +190,14 @@ function AccountApprovals() {
                       <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={255} />
                     </label>
                     <div className="application-actions">
-                      <button type="button" className="reject-button" onClick={() => handleReject(application.applicationId)}>Confirm Reject</button>
-                      <button type="button" onClick={() => { setRejectingId(null); setReason(""); }}>Cancel</button>
+                      <button type="button" className="reject-button" disabled={processingId === application.applicationId} onClick={() => handleReject(application.applicationId)}>Confirm Reject</button>
+                      <button type="button" disabled={processingId === application.applicationId} onClick={() => { setRejectingId(null); setReason(""); }}>Cancel</button>
                     </div>
                   </div>
                 ) : (
                   <div className="application-actions">
-                    <button className="approve-button" type="button" onClick={() => handleApprove(application.applicationId)}><CheckCircle size={16} />Approve</button>
-                    <button className="reject-button" type="button" onClick={() => setRejectingId(application.applicationId)}><XCircle size={16} />Reject</button>
+                    <button className="approve-button" type="button" disabled={processingId === application.applicationId} onClick={() => handleApprove(application.applicationId)}><CheckCircle size={16} />Approve</button>
+                    <button className="reject-button" type="button" disabled={processingId === application.applicationId} onClick={() => setRejectingId(application.applicationId)}><XCircle size={16} />Reject</button>
                   </div>
                 )}
               </article>

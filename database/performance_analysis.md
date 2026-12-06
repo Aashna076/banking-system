@@ -1,8 +1,15 @@
-# Banking Transaction System – Performance Analysis
+# Historical Banking Transaction System Performance Notes
+
+> **Verification warning:** This file preserves performance figures from older
+> project documentation. They were not reproduced against the current
+> worktree/database during this audit and must not be presented as current
+> verified benchmark results. The canonical current status and safe rerun
+> prerequisites are in [`docs/performance-results.md`](../docs/performance-results.md).
 
 ## 1. Overview
 
-This document presents the performance analysis of the Multi-Threaded Banking Transaction Processing System.
+This archived document presents the performance analysis previously recorded
+for the Multi-Threaded Banking Transaction Processing System.
 
 The system was tested with 50,000 simulated banking transactions using different worker-thread configurations to evaluate execution time, throughput, transaction success rate, and concurrency performance.
 
@@ -21,7 +28,8 @@ The system was tested with 50,000 simulated banking transactions using different
 
 ## 3. Benchmark Results
 
-The following results were obtained from the actual benchmark executions.
+The following values were recorded in the older documentation; their source
+run history was not independently verified in this audit.
 
 | Worker Threads | Total Transactions | Successful | Failed | Execution Time (ms) | TPS |
 |---:|---:|---:|---:|---:|---:|

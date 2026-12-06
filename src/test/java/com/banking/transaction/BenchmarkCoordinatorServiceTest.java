@@ -1,6 +1,8 @@
 
 package com.banking.transaction;
 
+import com.banking.transaction.config.DatabaseRouteContext;
+import com.banking.transaction.config.DatabaseRoutingDataSource;
 import com.banking.transaction.dto.TransactionSimulationResult;
 import com.banking.transaction.service.AccountService;
 import com.banking.transaction.service.BenchmarkCoordinatorService;
@@ -22,6 +24,7 @@ class BenchmarkCoordinatorServiceTest {
     private TransactionSimulatorService simulatorService;
     private SimulationBenchmarkService benchmarkService;
     private BenchmarkExecutionGate executionGate;
+    private DatabaseRoutingDataSource databaseRoutingDataSource;
     private BenchmarkCoordinatorService coordinatorService;
 
     @BeforeEach
@@ -29,6 +32,8 @@ class BenchmarkCoordinatorServiceTest {
         accountService = mock(AccountService.class);
         simulatorService = mock(TransactionSimulatorService.class);
         benchmarkService = mock(SimulationBenchmarkService.class);
+        databaseRoutingDataSource =
+                mock(DatabaseRoutingDataSource.class);
 
         executionGate = new BenchmarkExecutionGate();
 
@@ -36,7 +41,8 @@ class BenchmarkCoordinatorServiceTest {
                 accountService,
                 simulatorService,
                 benchmarkService,
-                executionGate
+                executionGate,
+                databaseRoutingDataSource
         );
     }
 
@@ -47,7 +53,21 @@ class BenchmarkCoordinatorServiceTest {
                 mock(TransactionSimulationResult.class);
 
         when(simulatorService.simulateTransactions(100, 5))
-                .thenReturn(result);
+                .thenAnswer(invocation -> {
+                    assertTrue(DatabaseRouteContext
+                            .isBenchmarkDatabaseActive());
+                    return result;
+                });
+        doAnswer(invocation -> {
+            assertTrue(DatabaseRouteContext.isBenchmarkDatabaseActive());
+            return null;
+        }).when(accountService).resetBalancesToBaseline();
+        when(benchmarkService.saveBenchmark(result))
+                .thenAnswer(invocation -> {
+                    assertTrue(DatabaseRouteContext
+                            .isBenchmarkDatabaseActive());
+                    return null;
+                });
 
         TransactionSimulationResult actual =
                 coordinatorService.runBenchmark(100, 5);
@@ -65,6 +85,26 @@ class BenchmarkCoordinatorServiceTest {
         order.verify(benchmarkService).saveBenchmark(result);
 
         assertFalse(executionGate.isBenchmarkActive());
+        assertFalse(DatabaseRouteContext.isBenchmarkDatabaseActive());
+        verify(databaseRoutingDataSource)
+                .verifyBenchmarkDatabaseAvailable();
+    }
+
+    @Test
+    void shouldNotResetBalancesWhenBenchmarkDatabaseIsUnavailable() {
+        doThrow(new IllegalStateException("Benchmark database unavailable"))
+                .when(databaseRoutingDataSource)
+                .verifyBenchmarkDatabaseAvailable();
+
+        assertThrows(IllegalStateException.class,
+                () -> coordinatorService.runBenchmark(100, 5));
+
+        verifyNoInteractions(
+                accountService,
+                simulatorService,
+                benchmarkService);
+        assertFalse(executionGate.isBenchmarkActive());
+        assertFalse(DatabaseRouteContext.isBenchmarkDatabaseActive());
     }
 
     @Test
@@ -111,6 +151,7 @@ class BenchmarkCoordinatorServiceTest {
         verifyNoInteractions(simulatorService, benchmarkService);
 
         assertFalse(executionGate.isBenchmarkActive());
+        assertFalse(DatabaseRouteContext.isBenchmarkDatabaseActive());
     }
 
     @Test
@@ -127,6 +168,7 @@ class BenchmarkCoordinatorServiceTest {
         verify(benchmarkService, never()).saveBenchmark(any());
 
         assertFalse(executionGate.isBenchmarkActive());
+        assertFalse(DatabaseRouteContext.isBenchmarkDatabaseActive());
     }
 
     @Test
