@@ -16,7 +16,7 @@ import AccountApprovals from "./pages/admin/AccountApprovals";
 import Customers from "./pages/admin/Customers";
 import AllAccounts from "./pages/admin/AllAccounts";
 import Transactions from "./pages/admin/Transactions";
-import Performance from "./pages/admin/Performance";
+import Reports from "./pages/admin/Reports";
 
 import CustomerDashboard from "./pages/customer/CustomerDashboard";
 import CustomerTransactionHistory from "./pages/customer/CustomerTransactionHistory";
@@ -60,7 +60,7 @@ function App() {
         <Route path="/admin/customers" element={<ProtectedRoute requiredRole="ADMIN"><Customers /></ProtectedRoute>} />
         <Route path="/admin/accounts" element={<ProtectedRoute requiredRole="ADMIN"><AllAccounts /></ProtectedRoute>} />
         <Route path="/admin/transactions" element={<ProtectedRoute requiredRole="ADMIN"><Transactions /></ProtectedRoute>} />
-        <Route path="/admin/performance" element={<ProtectedRoute requiredRole="ADMIN"><Performance /></ProtectedRoute>} />
+        <Route path="/admin/reports" element={<ProtectedRoute requiredRole="ADMIN"><Reports /></ProtectedRoute>} />
 
         {/* Customer Routes */}
         <Route path="/customer/dashboard" element={<ProtectedRoute requiredRole="CUSTOMER"><CustomerDashboard key="customer-dashboard" /></ProtectedRoute>} />

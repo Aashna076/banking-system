@@ -83,6 +83,11 @@ function CustomerTransactionRow({ transaction, customerAccountNumbers }) {
         <strong>{type || "TRANSACTION"}</strong>
         <span>{description}</span>
         <span>Reference: {transaction.transactionReference || "Unavailable"}</span>
+        {transaction.failureReason && (
+          <span className="customer-transaction-reason">
+            Reason: {transaction.failureReason}
+          </span>
+        )}
         <span>{dateLabel}</span>
       </div>
       {amountDisplay}

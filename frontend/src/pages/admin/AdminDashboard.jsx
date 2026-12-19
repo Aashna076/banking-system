@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeftRight,
+  BarChart3,
   Bell,
-  ChartNoAxesCombined,
   CheckCircle,
   ClipboardCheck,
   Clock,
@@ -19,7 +19,6 @@ import {
   formatApiError,
   getAdminDashboard,
   getPendingApplications,
-  getBenchmarks,
   logoutUser,
 } from "../../services/api";
 
@@ -27,67 +26,71 @@ function AdminDashboard() {
   const navigate = useNavigate();
   const [dashboard, setDashboard] = useState(null);
   const [applications, setApplications] = useState([]);
-  const [benchmarks, setBenchmarks] = useState([]);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [applicationsLoading, setApplicationsLoading] = useState(true);
-  const [benchmarksLoading, setBenchmarksLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState("");
   const [applicationsError, setApplicationsError] = useState("");
-  const [benchmarksError, setBenchmarksError] = useState("");
+
+  const loadSection = (
+    request,
+    setData,
+    setError,
+    setLoading,
+    path,
+    isCancelled = () => false
+  ) => {
+    setLoading(true);
+    setError("");
+    request()
+      .then((data) => {
+        if (!isCancelled()) {
+          setData(data);
+          setError("");
+        }
+      })
+      .catch((error) => {
+        if (!isCancelled()) {
+          setData(null);
+          setError(formatApiError(error, path));
+          if (error?.status === 401) {
+            logoutUser();
+            navigate("/login", { replace: true });
+          }
+        }
+      })
+      .finally(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+        }
+      });
+  };
 
   useEffect(() => {
     let cancelled = false;
-
-    const loadSection = (request, setData, setError, setLoading, path) => {
-      request()
-        .then((data) => {
-          if (!cancelled) {
-            setData(data);
-            setError("");
-          }
-        })
-        .catch((error) => {
-          if (!cancelled) {
-            setData(null);
-            setError(formatApiError(error, path));
-            if (error?.status === 401) {
-              logoutUser();
-              navigate("/login", { replace: true });
-            }
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        });
-    };
+    const isCancelled = () => cancelled;
 
     loadSection(
       getAdminDashboard,
       setDashboard,
       setDashboardError,
       setDashboardLoading,
-      "/admin/dashboard"
+      "/admin/dashboard",
+      isCancelled
     );
     loadSection(
       getPendingApplications,
       setApplications,
       setApplicationsError,
       setApplicationsLoading,
-      "/admin/applications/pending"
-    );
-    loadSection(
-      getBenchmarks,
-      setBenchmarks,
-      setBenchmarksError,
-      setBenchmarksLoading,
-      "/simulation/benchmarks"
+      "/admin/applications/pending",
+      isCancelled
     );
 
     return () => {
       cancelled = true;
     };
+    // Initial dashboard fetch on mount; retry controls call loadSection explicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate]);
 
   const handleLogout = () => {
@@ -106,21 +109,13 @@ function AdminDashboard() {
     { title: "Total Transactions", value: dashboardValue(dashboard?.totalTransactions), icon: ArrowLeftRight, note: "Processed transactions" },
     { title: "Pending Applications", value: dashboardValue(dashboard?.pendingApplications), icon: ClipboardCheck, note: "Awaiting approval" },
   ];
-  const bestBenchmark = benchmarks.reduce(
-    (best, current) => (
-      !best || current.transactionsPerSecond > best.transactionsPerSecond
-        ? current
-        : best
-    ),
-    null
-  );
   const menuItems = [
     { label: "Overview", icon: LayoutDashboard, path: "/admin/dashboard" },
     { label: "Customers", icon: Users, path: "/admin/customers" },
     { label: "Account Approvals", icon: ClipboardCheck, path: "/admin/approvals" },
     { label: "All Accounts", icon: Wallet, path: "/admin/accounts" },
     { label: "Transactions", icon: ArrowLeftRight, path: "/admin/transactions" },
-    { label: "Performance", icon: ChartNoAxesCombined, path: "/admin/performance" },
+    { label: "Reports", icon: BarChart3, path: "/admin/reports" },
   ];
 
   return (
@@ -164,7 +159,7 @@ function AdminDashboard() {
             <p>
               {dashboardLoading
                 ? "Loading dashboard statistics..."
-                : "Overview data is loaded independently from applications and benchmarks."}
+                : "Overview statistics and pending customer account applications."}
             </p>
           </div>
           <div className="admin-top-actions">
@@ -179,8 +174,24 @@ function AdminDashboard() {
         </header>
 
         {dashboardError && (
-          <div className="customer-alert error" role="alert">
-            Dashboard statistics unavailable: {dashboardError}
+          <div className="customer-alert error admin-alert-with-action" role="alert">
+            <span>Dashboard statistics unavailable: {dashboardError}</span>
+            <button
+              type="button"
+              className="admin-retry-button"
+              onClick={() =>
+                loadSection(
+                  getAdminDashboard,
+                  setDashboard,
+                  setDashboardError,
+                  setDashboardLoading,
+                  "/admin/dashboard"
+                )
+              }
+              disabled={dashboardLoading}
+            >
+              Retry
+            </button>
           </div>
         )}
         <section className="admin-stats-grid">
@@ -239,9 +250,27 @@ function AdminDashboard() {
             {applicationsLoading ? (
               <p aria-live="polite">Loading applications...</p>
             ) : applicationsError ? (
-              <p className="customer-transaction-error" role="alert">
-                Applications unavailable: {applicationsError}
-              </p>
+              <div className="admin-error-state" role="alert">
+                <p className="customer-transaction-error">
+                  Applications unavailable: {applicationsError}
+                </p>
+                <button
+                  type="button"
+                  className="admin-retry-button"
+                  onClick={() =>
+                    loadSection(
+                      getPendingApplications,
+                      setApplications,
+                      setApplicationsError,
+                      setApplicationsLoading,
+                      "/admin/applications/pending"
+                    )
+                  }
+                  disabled={applicationsLoading}
+                >
+                  Retry
+                </button>
+              </div>
             ) : applications.length === 0 ? (
               <div className="approval-empty">
                 <div className="approval-empty-icon"><ClipboardCheck size={28} /></div>
@@ -260,51 +289,6 @@ function AdminDashboard() {
           </article>
         </section>
 
-        <section className="admin-panel performance-panel">
-          <div className="panel-heading">
-            <div><h3>System Performance</h3><p>Saved multi-threaded benchmark history</p></div>
-            <div className="performance-icon"><ChartNoAxesCombined size={22} /></div>
-          </div>
-          {benchmarksError && (
-            <p className="customer-transaction-error" role="alert">
-              Benchmark history unavailable: {benchmarksError}
-            </p>
-          )}
-          <div className="performance-cards">
-            <div>
-              <span>Best Throughput</span>
-              <strong>
-                {benchmarksLoading
-                  ? "Loading..."
-                  : benchmarksError
-                    ? "Unavailable"
-                    : bestBenchmark
-                      ? `${bestBenchmark.transactionsPerSecond.toFixed(2)} TPS`
-                      : "No saved data"}
-              </strong>
-            </div>
-            <div>
-              <span>Worker Threads</span>
-              <strong>
-                {benchmarksLoading
-                  ? "Loading..."
-                  : benchmarksError
-                    ? "Unavailable"
-                    : bestBenchmark?.workerThreads ?? "—"}
-              </strong>
-            </div>
-            <div>
-              <span>Saved Benchmarks</span>
-              <strong>
-                {benchmarksLoading
-                  ? "Loading..."
-                  : benchmarksError
-                    ? "Unavailable"
-                    : benchmarks.length}
-              </strong>
-            </div>
-          </div>
-        </section>
         <footer className="admin-footer">
           Banking System Admin Portal · Secure Banking Management
         </footer>

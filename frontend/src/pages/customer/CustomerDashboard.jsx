@@ -116,13 +116,8 @@ function CustomerDashboard() {
 
   const customerName = dashboard?.fullName || "Customer";
   const accounts = dashboard?.accounts || [];
-  const recentTransactions = [...(dashboard?.recentTransactions || [])]
-    .sort((left, right) => {
-      const leftTime = Date.parse(left.createdAt || "") || 0;
-      const rightTime = Date.parse(right.createdAt || "") || 0;
-      return rightTime - leftTime;
-    })
-    .slice(0, 5);
+  // Preserve backend created_at DESC, transaction_id DESC ordering and display only the latest transaction.
+  const latestTransactions = (dashboard?.recentTransactions || []).slice(0, 1);
   const customerAccountNumbers = new Set(
     accounts.map((account) => account.accountNumber)
   );
@@ -240,6 +235,10 @@ function CustomerDashboard() {
       ));
       if (err.status === 401) {
         navigate("/login", { replace: true });
+      } else {
+        getCustomerDashboard()
+          .then((updatedDashboard) => setDashboard(updatedDashboard))
+          .catch(() => {});
       }
     } finally {
       setIsSubmittingTransaction(false);
@@ -302,7 +301,7 @@ function CustomerDashboard() {
                         <CreditCard size={22} />
                         <span>{account.accountNumber}</span>
                         <strong>{account.accountType}</strong>
-                        <strong className="customer-active-status">
+                        <strong className={`customer-active-status ${account.accountStatus.toLowerCase()}`}>
                           ₹{Number(account.availableBalance).toLocaleString("en-IN")} · {account.accountStatus}
                         </strong>
                       </article>
@@ -333,18 +332,18 @@ function CustomerDashboard() {
 
                 <section className="admin-panel customer-recent-panel">
                   <div className="customer-section-heading">
-                    <div><h3>Recent Transactions</h3><p>Your latest banking activity.</p></div>
+                    <div><h3>Latest Transaction</h3><p>Your most recent account activity.</p></div>
                     <button type="button" onClick={openAllTransactions}>View All</button>
                   </div>
-                  {loading && recentTransactions.length === 0 ? (
-                    <p>Loading recent transactions...</p>
-                  ) : error && recentTransactions.length === 0 ? (
+                  {loading && latestTransactions.length === 0 ? (
+                    <p>Loading latest transaction...</p>
+                  ) : error && latestTransactions.length === 0 ? (
                     <p className="customer-transaction-error">{error}</p>
-                  ) : recentTransactions.length === 0 ? (
+                  ) : latestTransactions.length === 0 ? (
                     <p>No transactions yet.</p>
                   ) : (
                     <div className="customer-transaction-list">
-                      {recentTransactions.map((transaction) => (
+                      {latestTransactions.map((transaction) => (
                         <CustomerTransactionRow
                           key={transaction.transactionId}
                           transaction={transaction}
@@ -417,11 +416,21 @@ function CustomerDashboard() {
                         <option value="">Select account</option>
                         {accounts.map((account) => (
                           <option key={account.accountId} value={account.accountId}>
-                            {account.accountNumber} - ₹{Number(account.availableBalance).toLocaleString("en-IN")}
+                            {account.accountNumber} ({account.accountStatus}) - ₹{Number(account.availableBalance).toLocaleString("en-IN")}
                           </option>
                         ))}
                       </select>
                     </label>
+
+                    {accounts.some(
+                      (account) =>
+                        String(account.accountId) === String(transactionForm.accountId)
+                        && account.accountStatus !== "ACTIVE"
+                    ) && (
+                      <p className="customer-transaction-error" role="status">
+                        Selected account is not active; transactions on this account will be rejected.
+                      </p>
+                    )}
 
                     {transactionAction === "TRANSFER" && (
                       <label>

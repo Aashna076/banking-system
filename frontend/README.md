@@ -42,5 +42,6 @@ Open the Vite URL printed in the terminal (normally `http://localhost:5173`). Th
 |---|---|---|
 | Development server | `npm run dev` | Starts Vite dev server with hot module replacement |
 | Production build | `npm run build` | Builds optimized static assets into `dist/` |
-| Lint check | `npm run lint` | Runs ESLint across `src/` |
+| Lint check | `npm run lint` | Runs ESLint (`eslint .`) across frontend JS/JSX files, excluding `dist/` |
+| Helper unit tests | `node --test .\src\utils\pagination.test.mjs .\src\utils\reports.test.mjs` | Runs Node unit tests for pagination and report helpers |
 | Preview build | `npm run preview` | Serves the production `dist/` bundle locally |

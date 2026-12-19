@@ -31,6 +31,10 @@ export function logoutUser() {
   localStorage.removeItem("customerId");
 }
 
+/**
+ * Centralized HTTP client wrapping fetch with Bearer JWT injection (excluding public
+ * /auth/* endpoints), consistent error normalization, and 401 session-expiry broadcast.
+ */
 async function apiFetch(path, options = {}) {
   const token = localStorage.getItem("token");
   const isPublicAuthRequest = path.startsWith("/auth/");
@@ -118,7 +122,7 @@ export function submitAccountApplication(accountType) {
   });
 }
 
-export function getCustomerTransactions(page = 0, size = 20, filters = {}) {
+export function getCustomerTransactions(page = 0, size = 10, filters = {}) {
   const params = new URLSearchParams({ page, size });
   if (filters.type && filters.type !== "ALL") {
     params.set("type", filters.type);
@@ -183,8 +187,76 @@ export function getAdminAccounts() {
   return apiFetch("/admin/accounts");
 }
 
+export function getAdminAccountsPaged({
+  page = 0,
+  size = 10,
+  status = "ALL",
+  search = "",
+  sortBy = "createdAt",
+  sortDir = "DESC",
+} = {}) {
+  const params = new URLSearchParams({
+    page,
+    size,
+    sortBy,
+    sortDir,
+  });
+  if (status && status !== "ALL") {
+    params.set("status", status);
+  }
+  if (search?.trim()) {
+    params.set("search", search.trim());
+  }
+  return apiFetch(`/admin/accounts/paged?${params.toString()}`);
+}
+
+export function getAdminAccountsSummary() {
+  return apiFetch("/admin/accounts/summary");
+}
+
+export function freezeAccount(accountId) {
+  return apiFetch(`/admin/accounts/${accountId}/freeze`, {
+    method: "PATCH",
+  });
+}
+
+export function unfreezeAccount(accountId) {
+  return apiFetch(`/admin/accounts/${accountId}/unfreeze`, {
+    method: "PATCH",
+  });
+}
+
 export function getAdminTransactions() {
   return apiFetch("/admin/transactions");
+}
+
+export function getAdminTransactionsPaged({
+  page = 0,
+  size = 10,
+  type = "ALL",
+  status = "ALL",
+  search = "",
+  sortDir = "DESC",
+} = {}) {
+  const params = new URLSearchParams({
+    page,
+    size,
+    sortDir,
+  });
+  if (type && type !== "ALL") {
+    params.set("type", type);
+  }
+  if (status && status !== "ALL") {
+    params.set("status", status);
+  }
+  if (search?.trim()) {
+    params.set("search", search.trim());
+  }
+  return apiFetch(`/admin/transactions/paged?${params.toString()}`);
+}
+
+export function getAdminTransactionsSummary() {
+  return apiFetch("/admin/transactions/summary");
 }
 
 export function getPendingApplications() {
@@ -204,13 +276,79 @@ export function rejectApplication(applicationId, reason) {
   });
 }
 
-export function getBenchmarks() {
-  return apiFetch("/simulation/benchmarks");
+export function getTopAccountsReport(limit = 10) {
+  const params = new URLSearchParams({ limit });
+  return apiFetch(`/admin/reports/top-accounts?${params.toString()}`);
 }
 
-export function runBenchmark(totalTransactions = 100, workerThreads = 10) {
+export function getFailedTransactionsReport({ page = 0, size = 10 } = {}) {
+  const params = new URLSearchParams({ page, size });
+  return apiFetch(`/admin/reports/failed-transactions?${params.toString()}`);
+}
+
+export function getDailyTransactionSummaryReport({
+  startDate,
+  endDate,
+  type = "ALL",
+  page = 0,
+  size = 10,
+} = {}) {
+  const params = new URLSearchParams({ page, size });
+  if (startDate) {
+    params.set("startDate", startDate);
+  }
+  if (endDate) {
+    params.set("endDate", endDate);
+  }
+  if (type && type !== "ALL") {
+    params.set("type", type);
+  }
+  return apiFetch(`/admin/reports/daily-transaction-summary?${params.toString()}`);
+}
+
+export function getAccountsAboveThresholdReport({
+  minTransactions = 10,
+  page = 0,
+  size = 10,
+} = {}) {
+  const params = new URLSearchParams({ minTransactions, page, size });
+  return apiFetch(`/admin/reports/accounts-above-threshold?${params.toString()}`);
+}
+
+export function searchAdminReportCustomers(query = "", limit = 20) {
+  const params = new URLSearchParams({ limit });
+  if (query?.trim()) {
+    params.set("query", query.trim());
+  }
+  return apiFetch(`/admin/reports/customers/search?${params.toString()}`);
+}
+
+export function getAdminReportCustomerTransactions(
+  customerId,
+  {
+    page = 0,
+    size = 10,
+    type = "ALL",
+    status = "ALL",
+    reference = "",
+    sortDir = "DESC",
+  } = {}
+) {
+  const params = new URLSearchParams({
+    page,
+    size,
+    sortDir,
+  });
+  if (type && type !== "ALL") {
+    params.set("type", type);
+  }
+  if (status && status !== "ALL") {
+    params.set("status", status);
+  }
+  if (reference?.trim()) {
+    params.set("reference", reference.trim());
+  }
   return apiFetch(
-    `/simulation/run?totalTransactions=${totalTransactions}&workerThreads=${workerThreads}`,
-    { method: "POST" }
+    `/admin/reports/customers/${customerId}/transactions?${params.toString()}`
   );
 }
