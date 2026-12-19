@@ -15,6 +15,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.function.Supplier;
 
+/**
+ * Coordinates transaction execution with {@link BenchmarkExecutionGate}, emits
+ * structured key-value lifecycle logs, and persists {@code REJECTED}/{@code FAILED}
+ * audit/failure records out-of-band after financial rollbacks.
+ */
 @Service
 public class TransactionExecutionService {
 
@@ -147,6 +152,17 @@ public class TransactionExecutionService {
             Supplier<Transaction> operation) {
 
         long startTime = System.nanoTime();
+        if (!benchmarkOperation) {
+            LOGGER.debug(
+                    "event=transaction_initiated timestamp={} transactionReference={} "
+                            + "accountId={} fromAccountId={} toAccountId={} operation={}",
+                    Instant.now(),
+                    reference,
+                    fromAccountId == null ? toAccountId : fromAccountId,
+                    fromAccountId,
+                    toAccountId,
+                    type);
+        }
         try {
             Transaction transaction = operation.get();
             logTransactionOutcome(
@@ -170,6 +186,8 @@ public class TransactionExecutionService {
                     benchmarkOperation, false);
             throw exception;
         } catch (DataIntegrityViolationException exception) {
+            // Concurrent duplicate idempotency_key inserts on customer APIs are
+            // recoverable because CustomerTransactionService re-reads the winner row.
             boolean retryableIdempotentConflict =
                     !benchmarkOperation
                             && idempotencyKey != null
@@ -191,6 +209,8 @@ public class TransactionExecutionService {
                  | AccountNotFoundException
                  | InvalidTransactionException exception) {
             long durationMs = TransactionService.elapsedMillis(startTime);
+            // Customer business rejections record status=REJECTED without adding
+            // a failed_transactions row; benchmark runs classify them as FAILED.
             if (benchmarkOperation) {
                 logFailureSafely(
                         reference, fromAccountId, toAccountId,

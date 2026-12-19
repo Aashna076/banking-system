@@ -18,6 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.Objects;
 
+/**
+ * Persists failure and business-rejection records in independent {@code REQUIRES_NEW}
+ * transactions so audit trails commit cleanly after the main monetary transaction rolls back.
+ */
 @Service
 public class FailureLoggingService {
 
@@ -83,6 +87,10 @@ public class FailureLoggingService {
                 durationMs);
     }
 
+    /**
+     * Records a {@code REJECTED} attempt on the canonical {@code transactions} ledger
+     * and {@code transaction_audit_logs} without creating duplicate {@code failed_transactions} rows.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void logRejected(
             String transactionReference,

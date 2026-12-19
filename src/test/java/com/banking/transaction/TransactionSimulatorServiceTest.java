@@ -100,6 +100,25 @@ class TransactionSimulatorServiceTest {
     }
 
     @Test
+    void shouldReportProgressAsBatchesComplete() {
+        when(accountService.getAllAccounts()).thenReturn(accounts);
+
+        java.util.List<Integer> completedCounts = new java.util.ArrayList<>();
+        TransactionSimulationResult result =
+                simulatorService.simulateTransactions(
+                        1_500,
+                        4,
+                        (completed, total, succeeded, failed) -> {
+                            assertEquals(1_500, total);
+                            assertEquals(completed, succeeded + failed);
+                            completedCounts.add(completed);
+                        });
+
+        assertEquals(1_500, result.getTotalTransactions());
+        assertEquals(List.of(1_000, 1_500), completedCounts);
+    }
+
+    @Test
     void shouldGenerateUniqueRunIdForEverySimulation() {
 
         when(accountService.getAllAccounts())

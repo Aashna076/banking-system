@@ -10,6 +10,7 @@ public record CustomerTransactionResponse(
         String transactionType,
         BigDecimal amount,
         String status,
+        String failureReason,
         String fromAccountNumber,
         String toAccountNumber,
         LocalDateTime createdAt
@@ -21,6 +22,7 @@ public record CustomerTransactionResponse(
                 transaction.getTransactionType().name(),
                 transaction.getAmount(),
                 transaction.getStatus().name(),
+                transaction.getFailureReason(),
                 transaction.getFromAccount() == null
                         ? null : transaction.getFromAccount().getAccountNumber(),
                 transaction.getToAccount() == null

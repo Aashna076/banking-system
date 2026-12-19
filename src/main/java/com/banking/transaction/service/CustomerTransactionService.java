@@ -4,7 +4,6 @@ import com.banking.transaction.dto.CustomerTransactionResponse;
 import com.banking.transaction.dto.TransactionRequest;
 import com.banking.transaction.dto.TransferRequest;
 import com.banking.transaction.entity.Account;
-import com.banking.transaction.entity.AccountStatus;
 import com.banking.transaction.entity.Transaction;
 import com.banking.transaction.entity.TransactionType;
 import com.banking.transaction.entity.TransactionStatus;
@@ -25,6 +24,10 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import java.util.function.Function;
 
+/**
+ * Customer-facing transaction orchestrator enforcing account ownership checks,
+ * application + DB-level idempotency replay, and paginated customer history queries.
+ */
 @Service
 public class CustomerTransactionService {
 
@@ -92,11 +95,6 @@ public class CustomerTransactionService {
                         new AccountNotFoundException(
                                 "Destination account not found"));
 
-        if (destination.getStatus() != AccountStatus.ACTIVE) {
-            throw new InvalidTransactionException(
-                    "Destination account is not active");
-        }
-
         if (destination.getAccountId().equals(request.fromAccountId())) {
             throw new InvalidTransactionException(
                     "Source and destination accounts must be different");
@@ -149,13 +147,12 @@ public class CustomerTransactionService {
                                 "Account not found: " + accountId));
 
         if (!account.getCustomer().getCustomerId().equals(customerId)) {
+            LOGGER.warn(
+                    "operation=OWNERSHIP_CHECK customerId={} accountId={} result=FORBIDDEN",
+                    customerId,
+                    accountId);
             throw new AccountOwnershipException(
                     "Account does not belong to the authenticated customer");
-        }
-
-        if (account.getStatus() != AccountStatus.ACTIVE) {
-            throw new InvalidTransactionException(
-                    "Account is not active");
         }
     }
 
@@ -233,6 +230,10 @@ public class CustomerTransactionService {
             throw new DuplicateTransactionException(
                     "Idempotency key was already used for a different transaction");
         }
+        LOGGER.info(
+                "event=idempotency_replay transactionReference={} operation={} result=SUCCESS",
+                transaction.getTransactionReference(),
+                type);
         return CustomerTransactionResponse.from(transaction);
     }
 

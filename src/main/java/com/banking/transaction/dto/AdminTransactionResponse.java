@@ -10,6 +10,7 @@ public record AdminTransactionResponse(
         String transactionType,
         BigDecimal amount,
         String status,
+        String failureReason,
         String fromAccountNumber,
         String toAccountNumber,
         String customerName,
@@ -26,6 +27,7 @@ public record AdminTransactionResponse(
                 transaction.getTransactionType().name(),
                 transaction.getAmount(),
                 transaction.getStatus().name(),
+                transaction.getFailureReason(),
                 sourceAccount == null ? null : sourceAccount.getAccountNumber(),
                 destinationAccount == null ? null : destinationAccount.getAccountNumber(),
                 account == null ? null

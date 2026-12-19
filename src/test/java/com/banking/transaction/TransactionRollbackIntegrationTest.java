@@ -69,7 +69,7 @@ class TransactionRollbackIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        reset(transactionRepository, auditLogRepository);
+        resetRepositorySpies();
         testCustomerIds.clear();
 
         Customer customer = new Customer();
@@ -105,7 +105,7 @@ class TransactionRollbackIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        reset(transactionRepository, auditLogRepository);
+        resetRepositorySpies();
         for (Long id : testCustomerIds) {
             jdbcTemplate.update(
                     """
@@ -255,5 +255,11 @@ class TransactionRollbackIntegrationTest {
                 Integer.class,
                 targetAccountId);
         return count == null ? 0 : count;
+    }
+
+    // Reset each Mockito spy separately so varargs avoids generic array creation on JpaRepository<?, Long>.
+    private void resetRepositorySpies() {
+        reset(transactionRepository);
+        reset(auditLogRepository);
     }
 }

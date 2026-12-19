@@ -1,6 +1,8 @@
 package com.banking.transaction.exception;
 
 import jakarta.validation.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -8,16 +10,21 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private ResponseEntity<Map<String, String>> error(
             HttpStatus status, String message) {
@@ -107,9 +114,30 @@ public class GlobalExceptionHandler {
                 "Invalid request format or parameters");
     }
 
+    @ExceptionHandler({NoResourceFoundException.class, CustomerNotFoundException.class})
+    public ResponseEntity<Map<String, String>> handleNotFound(
+            Exception exception) {
+        String message = exception instanceof CustomerNotFoundException
+                ? exception.getMessage()
+                : "Resource not found.";
+        return error(HttpStatus.NOT_FOUND, message);
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, String>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException exception) {
+        return error(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                "Request method not supported.");
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleUnexpected(
             Exception exception) {
+        LOGGER.error(
+                "operation=HTTP_REQUEST result=FAILED errorCategory=UNEXPECTED_ERROR exceptionType={}",
+                exception.getClass().getSimpleName(),
+                exception);
         return error(
                 HttpStatus.INTERNAL_SERVER_ERROR,
                 "An unexpected internal error occurred.");

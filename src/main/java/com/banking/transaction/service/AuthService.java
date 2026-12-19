@@ -8,12 +8,21 @@ import com.banking.transaction.entity.UserRole;
 import com.banking.transaction.repository.CustomerRepository;
 import com.banking.transaction.repository.UserRepository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Registers customer profiles together with their authentication identity in
+ * a single atomic transaction so neither table can end up orphaned.
+ */
 @Service
 public class AuthService {
+
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(AuthService.class);
 
     private final CustomerRepository customerRepository;
     private final UserRepository userRepository;
@@ -38,6 +47,7 @@ public class AuthService {
 
         if (userRepository.existsByEmail(email)
                 || customerRepository.existsByEmail(email)) {
+            LOGGER.warn("operation=REGISTER result=REJECTED reason=duplicate_email");
             throw new IllegalArgumentException(
                     "An account with this email already exists");
         }
@@ -59,6 +69,10 @@ public class AuthService {
         user.setCustomer(savedCustomer);
         user.setEnabled(true);
 
-        userRepository.save(user);
+        User savedUser = userRepository.save(user);
+        LOGGER.info(
+                "operation=REGISTER customerId={} userId={} result=SUCCESS",
+                savedCustomer.getCustomerId(),
+                savedUser.getUserId());
     }
 }

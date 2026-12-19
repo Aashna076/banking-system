@@ -231,4 +231,27 @@ class BenchmarkCoordinatorServiceTest {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void shouldForwardProgressListenerInBenchmarkDatabaseScope() {
+        TransactionSimulatorService.ProgressListener listener =
+                (completed, total, succeeded, failed) -> { };
+        TransactionSimulationResult expected =
+                mock(TransactionSimulationResult.class);
+
+        when(simulatorService.simulateTransactions(500, 5, listener))
+                .thenAnswer(invocation -> {
+                    assertTrue(DatabaseRouteContext.isBenchmarkDatabaseActive());
+                    return expected;
+                });
+
+        TransactionSimulationResult actual =
+                coordinatorService.runBenchmark(500, 5, listener);
+
+        assertSame(expected, actual);
+        verify(accountService).resetBalancesToBaseline();
+        verify(simulatorService).simulateTransactions(500, 5, listener);
+        verify(benchmarkService).saveBenchmark(expected);
+        assertFalse(DatabaseRouteContext.isBenchmarkDatabaseActive());
+    }
 }

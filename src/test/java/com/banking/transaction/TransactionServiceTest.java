@@ -9,7 +9,6 @@ import com.banking.transaction.entity.Transaction;
 import com.banking.transaction.entity.TransactionStatus;
 import com.banking.transaction.entity.TransactionType;
 import com.banking.transaction.entity.TransactionAuditLog;
-import com.banking.transaction.entity.AuditResult;
 
 import com.banking.transaction.exception.InsufficientBalanceException;
 import com.banking.transaction.exception.InvalidTransactionException;
@@ -347,17 +346,32 @@ void transferShouldRejectInactiveSourceAndDestination() {
             .thenReturn(Optional.of(destination));
 
     account.setStatus(AccountStatus.FROZEN);
-    assertThrows(InvalidTransactionException.class,
+    InvalidTransactionException frozenSourceEx = assertThrows(
+            InvalidTransactionException.class,
             () -> transactionService.transfer(
                     "TXN-INACTIVE-SOURCE", 1L, 2L,
                     new BigDecimal("100.00")));
+    assertEquals("Account is frozen", frozenSourceEx.getMessage());
 
     account.setStatus(AccountStatus.ACTIVE);
     destination.setStatus(AccountStatus.FROZEN);
-    assertThrows(InvalidTransactionException.class,
+    InvalidTransactionException frozenDestEx = assertThrows(
+            InvalidTransactionException.class,
             () -> transactionService.transfer(
                     "TXN-INACTIVE-DESTINATION", 1L, 2L,
                     new BigDecimal("100.00")));
+    assertEquals("Destination account is frozen", frozenDestEx.getMessage());
+
+    // Reverse lock order (toAccountId < fromAccountId) preserves exact labels
+    account.setStatus(AccountStatus.FROZEN);
+    destination.setStatus(AccountStatus.ACTIVE);
+    InvalidTransactionException reverseDestFrozenEx = assertThrows(
+            InvalidTransactionException.class,
+            () -> transactionService.transfer(
+                    "TXN-REVERSE-DEST-FROZEN", 2L, 1L,
+                    new BigDecimal("100.00")));
+    assertEquals("Destination account is frozen",
+            reverseDestFrozenEx.getMessage());
 
     verify(transactionRepository, never()).save(any(Transaction.class));
 }
@@ -380,12 +394,30 @@ void depositAndWithdrawShouldRejectInactiveAccounts() {
     when(accountRepository.findByIdForUpdate(1L))
             .thenReturn(Optional.of(account));
 
-    assertThrows(InvalidTransactionException.class,
+    InvalidTransactionException frozenDepositEx = assertThrows(
+            InvalidTransactionException.class,
             () -> transactionService.deposit(
                     "TXN-INACTIVE-DEP", 1L, new BigDecimal("100.00")));
-    assertThrows(InvalidTransactionException.class,
+    assertEquals("Account is frozen", frozenDepositEx.getMessage());
+
+    InvalidTransactionException frozenWithdrawEx = assertThrows(
+            InvalidTransactionException.class,
             () -> transactionService.withdraw(
                     "TXN-INACTIVE-WD", 1L, new BigDecimal("100.00")));
+    assertEquals("Account is frozen", frozenWithdrawEx.getMessage());
+
+    account.setStatus(AccountStatus.INACTIVE);
+    InvalidTransactionException inactiveDepositEx = assertThrows(
+            InvalidTransactionException.class,
+            () -> transactionService.deposit(
+                    "TXN-DISABLED-DEP", 1L, new BigDecimal("100.00")));
+    assertEquals("Account is not active", inactiveDepositEx.getMessage());
+
+    InvalidTransactionException inactiveWithdrawEx = assertThrows(
+            InvalidTransactionException.class,
+            () -> transactionService.withdraw(
+                    "TXN-DISABLED-WD", 1L, new BigDecimal("100.00")));
+    assertEquals("Account is not active", inactiveWithdrawEx.getMessage());
 
     assertEquals(new BigDecimal("10000.00"), account.getBalance());
     verify(transactionRepository, never()).save(any(Transaction.class));

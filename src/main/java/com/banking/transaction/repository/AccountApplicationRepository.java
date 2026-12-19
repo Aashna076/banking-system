@@ -35,6 +35,13 @@ public interface AccountApplicationRepository
 
     long countByStatus(AccountApplicationStatus status);
 
+    @Query("""
+            SELECT a.status, COUNT(a)
+            FROM AccountApplication a
+            GROUP BY a.status
+            """)
+    List<Object[]> countGroupedByStatus();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT a

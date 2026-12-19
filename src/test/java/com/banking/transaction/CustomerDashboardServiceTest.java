@@ -41,7 +41,7 @@ class CustomerDashboardServiceTest {
     private CustomerDashboardService dashboardService;
 
     @Test
-    void shouldReturnLatestFiveTransactionsAcrossAllOwnedAccountsAndTypes() {
+    void shouldReturnSingleLatestTransactionAcrossAllOwnedAccountsAndTypes() {
         Customer customer = new Customer();
         customer.setCustomerId(42L);
         customer.setFirstName("Test");
@@ -51,52 +51,52 @@ class CustomerDashboardServiceTest {
 
         Account firstAccount = account(100L, "BANK-100", customer);
         Account secondAccount = account(200L, "BANK-200", customer);
-        Account otherAccount = account(300L, "BANK-300", new Customer());
 
-        List<Transaction> latestTransactions = List.of(
-                transaction(1L, "TXN-1", TransactionType.DEPOSIT,
-                        null, firstAccount),
-                transaction(2L, "TXN-2", TransactionType.WITHDRAWAL,
-                        secondAccount, null),
-                transaction(3L, "TXN-3", TransactionType.TRANSFER,
-                        firstAccount, otherAccount),
-                transaction(4L, "TXN-4", TransactionType.TRANSFER,
-                        otherAccount, secondAccount),
-                transaction(5L, "TXN-5", TransactionType.DEPOSIT,
-                        null, secondAccount));
+        Transaction latestTransaction = transaction(
+                5L, "TXN-5", TransactionType.TRANSFER,
+                firstAccount, secondAccount);
+        latestTransaction.setStatus(TransactionStatus.REJECTED);
+        latestTransaction.setFailureReason("Account is frozen");
+
         Pageable requestedPage = PageRequest.of(
-                0, 5, Sort.by(Sort.Direction.DESC, "createdAt"));
+                0,
+                1,
+                Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("transactionId")));
 
         when(accountRepository.findByCustomerCustomerId(42L))
                 .thenReturn(List.of(firstAccount, secondAccount));
         when(transactionRepository.findByCustomerId(42L, requestedPage))
-                .thenReturn(new PageImpl<>(latestTransactions, requestedPage, 8));
+                .thenReturn(new PageImpl<>(List.of(latestTransaction), requestedPage, 8));
 
         var response = dashboardService.getDashboard(customer);
 
         assertEquals(2, response.accounts().size());
-        assertEquals(5, response.recentTransactions().size());
-        assertEquals(
-                List.of("DEPOSIT", "WITHDRAWAL", "TRANSFER", "TRANSFER", "DEPOSIT"),
-                response.recentTransactions().stream()
-                        .map(transaction -> transaction.transactionType())
-                        .toList());
-        assertEquals(
-                List.of("TXN-1", "TXN-2", "TXN-3", "TXN-4", "TXN-5"),
-                response.recentTransactions().stream()
-                        .map(transaction -> transaction.transactionReference())
-                        .toList());
+        assertEquals(1, response.recentTransactions().size());
+        assertEquals("TXN-5",
+                response.recentTransactions().get(0).transactionReference());
+        assertEquals("TRANSFER",
+                response.recentTransactions().get(0).transactionType());
+        assertEquals("REJECTED",
+                response.recentTransactions().get(0).status());
+        assertEquals("Account is frozen",
+                response.recentTransactions().get(0).failureReason());
 
         ArgumentCaptor<Pageable> pageableCaptor =
                 ArgumentCaptor.forClass(Pageable.class);
         verify(transactionRepository)
                 .findByCustomerId(org.mockito.ArgumentMatchers.eq(42L),
                         pageableCaptor.capture());
-        assertEquals(5, pageableCaptor.getValue().getPageSize());
+        assertEquals(1, pageableCaptor.getValue().getPageSize());
         assertEquals(
                 Sort.Direction.DESC,
                 pageableCaptor.getValue().getSort()
                         .getOrderFor("createdAt").getDirection());
+        assertEquals(
+                Sort.Direction.DESC,
+                pageableCaptor.getValue().getSort()
+                        .getOrderFor("transactionId").getDirection());
     }
 
     private Account account(Long id, String number, Customer customer) {

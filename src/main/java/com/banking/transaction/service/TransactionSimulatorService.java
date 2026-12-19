@@ -40,18 +40,27 @@ public class TransactionSimulatorService {
     public TransactionSimulationResult simulateTransactions(
             int totalTransactions,
             int workerThreads) {
+        return simulateTransactions(totalTransactions, workerThreads, null);
+    }
+
+    public TransactionSimulationResult simulateTransactions(
+            int totalTransactions,
+            int workerThreads,
+            ProgressListener progressListener) {
 
         try (DatabaseRouteContext.Scope ignored =
                      DatabaseRouteContext.useBenchmarkDatabase()) {
             return simulateTransactionsInBenchmarkDatabase(
                     totalTransactions,
-                    workerThreads);
+                    workerThreads,
+                    progressListener);
         }
     }
 
     private TransactionSimulationResult simulateTransactionsInBenchmarkDatabase(
             int totalTransactions,
-            int workerThreads) {
+            int workerThreads,
+            ProgressListener progressListener) {
 
         if (totalTransactions <= 0) {
             throw new IllegalArgumentException(
@@ -138,6 +147,14 @@ public class TransactionSimulatorService {
                     } catch (ExecutionException exception) {
                         failedTransactions++;
                     }
+                }
+
+                if (progressListener != null) {
+                    progressListener.onBatchCompleted(
+                            end,
+                            totalTransactions,
+                            successfulTransactions,
+                            failedTransactions);
                 }
             }
 
@@ -305,6 +322,15 @@ public class TransactionSimulatorService {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    @FunctionalInterface
+    public interface ProgressListener {
+        void onBatchCompleted(
+                int completedTransactions,
+                int totalTransactions,
+                long successfulTransactions,
+                long failedTransactions);
     }
 
     private record SimulationInstruction(

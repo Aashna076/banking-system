@@ -176,38 +176,120 @@ class CustomerTransactionServiceTest {
     }
 
     @Test
-    void shouldRejectTransferWhenEitherAccountIsInactive() {
+    void shouldDelegateFrozenSourceAndDestinationTransfersForRejectionPersistence() {
+        Account destination = new Account();
+        destination.setAccountId(200L);
+        destination.setAccountNumber("BANK200");
+        destination.setCustomer(owner);
+        destination.setStatus(AccountStatus.ACTIVE);
+        BigDecimal amount = new BigDecimal("100.00");
+
         account.setStatus(AccountStatus.FROZEN);
         when(accountRepository.findById(100L))
                 .thenReturn(Optional.of(account));
+        when(accountRepository.findByAccountNumber("BANK200"))
+                .thenReturn(Optional.of(destination));
+        when(transactionRepository.findByIdempotencyKey(anyString()))
+                .thenReturn(Optional.empty());
+        when(transactionRepository.existsByTransactionReference(anyString()))
+                .thenReturn(false);
+        when(executionService.executeTransfer(
+                anyString(), eq("KEY-INACTIVE-SOURCE"), eq(100L), eq(200L),
+                eq(amount)))
+                .thenThrow(new InvalidTransactionException("Account is frozen"));
 
-        assertThrows(
+        InvalidTransactionException sourceEx = assertThrows(
                 InvalidTransactionException.class,
                 () -> customerTransactionService.transfer(
                         10L,
                         new TransferRequest(
                                 100L, "BANK200", "KEY-INACTIVE-SOURCE",
-                                new BigDecimal("100.00"))));
+                                amount)));
+        assertEquals("Account is frozen", sourceEx.getMessage());
 
         account.setStatus(AccountStatus.ACTIVE);
-        Account destination = new Account();
-        destination.setAccountId(200L);
-        destination.setAccountNumber("BANK200");
-        destination.setCustomer(owner);
         destination.setStatus(AccountStatus.FROZEN);
-        when(accountRepository.findByAccountNumber("BANK200"))
-                .thenReturn(Optional.of(destination));
+        when(executionService.executeTransfer(
+                anyString(), eq("KEY-INACTIVE-DESTINATION"), eq(100L), eq(200L),
+                eq(amount)))
+                .thenThrow(new InvalidTransactionException(
+                        "Destination account is frozen"));
 
-        assertThrows(
+        InvalidTransactionException destEx = assertThrows(
                 InvalidTransactionException.class,
                 () -> customerTransactionService.transfer(
                         10L,
                         new TransferRequest(
                                 100L, "BANK200", "KEY-INACTIVE-DESTINATION",
-                                new BigDecimal("100.00"))));
+                                amount)));
+        assertEquals("Destination account is frozen", destEx.getMessage());
 
-        verify(executionService, never()).executeTransfer(
-                anyString(), anyString(), anyLong(), anyLong(), any());
+        verify(executionService).executeTransfer(
+                anyString(), eq("KEY-INACTIVE-SOURCE"), eq(100L), eq(200L),
+                eq(amount));
+        verify(executionService).executeTransfer(
+                anyString(), eq("KEY-INACTIVE-DESTINATION"), eq(100L), eq(200L),
+                eq(amount));
+    }
+
+    @Test
+    void shouldDelegateFrozenDepositAndWithdrawalForRejectionPersistenceAndReplayIdempotently() {
+        account.setStatus(AccountStatus.FROZEN);
+        BigDecimal amount = new BigDecimal("100.00");
+        when(accountRepository.findById(100L))
+                .thenReturn(Optional.of(account));
+        when(transactionRepository.findByIdempotencyKey("KEY-FROZEN-DEP"))
+                .thenReturn(Optional.empty());
+        when(transactionRepository.findByIdempotencyKey("KEY-FROZEN-WD"))
+                .thenReturn(Optional.empty());
+        when(transactionRepository.existsByTransactionReference(anyString()))
+                .thenReturn(false);
+        when(executionService.executeDeposit(
+                anyString(), eq("KEY-FROZEN-DEP"), eq(100L), eq(amount)))
+                .thenThrow(new InvalidTransactionException("Account is frozen"));
+        when(executionService.executeWithdrawal(
+                anyString(), eq("KEY-FROZEN-WD"), eq(100L), eq(amount)))
+                .thenThrow(new InvalidTransactionException("Account is frozen"));
+
+        InvalidTransactionException depositEx = assertThrows(
+                InvalidTransactionException.class,
+                () -> customerTransactionService.deposit(
+                        10L,
+                        new TransactionRequest(
+                                100L, "KEY-FROZEN-DEP", amount)));
+        assertEquals("Account is frozen", depositEx.getMessage());
+
+        InvalidTransactionException withdrawEx = assertThrows(
+                InvalidTransactionException.class,
+                () -> customerTransactionService.withdraw(
+                        10L,
+                        new TransactionRequest(
+                                100L, "KEY-FROZEN-WD", amount)));
+        assertEquals("Account is frozen", withdrawEx.getMessage());
+
+        verify(executionService).executeDeposit(
+                anyString(), eq("KEY-FROZEN-DEP"), eq(100L), eq(amount));
+        verify(executionService).executeWithdrawal(
+                anyString(), eq("KEY-FROZEN-WD"), eq(100L), eq(amount));
+
+        Transaction persistedRejection = new Transaction();
+        persistedRejection.setTransactionReference("TXN-FROZEN-1");
+        persistedRejection.setToAccount(account);
+        persistedRejection.setTransactionType(TransactionType.DEPOSIT);
+        persistedRejection.setAmount(amount);
+        persistedRejection.setStatus(TransactionStatus.REJECTED);
+        persistedRejection.setFailureReason("Account is frozen");
+        when(transactionRepository.findByIdempotencyKey("KEY-FROZEN-DEP"))
+                .thenReturn(Optional.of(persistedRejection));
+
+        InvalidTransactionException replayedEx = assertThrows(
+                InvalidTransactionException.class,
+                () -> customerTransactionService.deposit(
+                        10L,
+                        new TransactionRequest(
+                                100L, "KEY-FROZEN-DEP", amount)));
+        assertEquals("Account is frozen", replayedEx.getMessage());
+        verifyNoMoreInteractions(executionService);
     }
 
     @Test
@@ -569,6 +651,44 @@ class CustomerTransactionServiceTest {
         assertEquals("Insufficient balance", exception.getMessage());
         verify(executionService, never()).executeWithdrawal(
                 anyString(), anyString(), anyLong(), any());
+    }
+
+    @Test
+    void shouldMapFailedAndRejectedFailureReasonsInPagedHistory() {
+        var pageable = PageRequest.of(
+                0, 10,
+                Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("transactionId")));
+        Transaction failed = transaction(
+                "TXN-FAIL-1", TransactionType.WITHDRAWAL, account, null,
+                new BigDecimal("250.00"));
+        failed.setTransactionId(2L);
+        failed.setStatus(TransactionStatus.FAILED);
+        failed.setFailureReason("Processing outage");
+
+        Transaction rejected = transaction(
+                "TXN-REJ-1", TransactionType.DEPOSIT, null, account,
+                new BigDecimal("100.00"));
+        rejected.setTransactionId(1L);
+        rejected.setStatus(TransactionStatus.REJECTED);
+        rejected.setFailureReason("Account is frozen");
+
+        when(transactionRepository.findCustomerTransactions(
+                10L, null, null, null, pageable))
+                .thenReturn(new PageImpl<>(List.of(failed, rejected), pageable, 2));
+
+        var result = customerTransactionService.getHistory(
+                10L, pageable, null, null, null);
+
+        assertEquals(10, result.getSize());
+        assertEquals(2, result.getTotalElements());
+        assertEquals("FAILED", result.getContent().get(0).status());
+        assertEquals("Processing outage",
+                result.getContent().get(0).failureReason());
+        assertEquals("REJECTED", result.getContent().get(1).status());
+        assertEquals("Account is frozen",
+                result.getContent().get(1).failureReason());
     }
 
     @Test

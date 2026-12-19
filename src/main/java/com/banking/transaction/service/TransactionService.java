@@ -18,13 +18,23 @@ import com.banking.transaction.repository.AccountRepository;
 import com.banking.transaction.repository.TransactionRepository;
 import com.banking.transaction.repository.TransactionAuditLogRepository;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
+/**
+ * Executes atomic deposits, withdrawals, and transfers inside {@code @Transactional}
+ * boundaries using {@code PESSIMISTIC_WRITE} row locks and ascending account-ID
+ * lock ordering to guarantee balance safety and prevent deadlocks.
+ */
 @Service
 public class TransactionService {
+
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(TransactionService.class);
 
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
@@ -61,7 +71,10 @@ public class TransactionService {
         validateTransaction(transactionReference, amount);
         checkDuplicateTransaction(transactionReference);
 
-        Account account = lockActiveAccount(accountId);
+        // Acquire PESSIMISTIC_WRITE row lock before validating status/balance
+        // so concurrent threads serialize on the latest committed row state.
+        Account account = lockAccount(accountId);
+        validateActiveAccount(account, "Account");
         account.setBalance(account.getBalance().add(amount));
 
         return recordSuccessfulTransaction(
@@ -96,7 +109,10 @@ public class TransactionService {
         validateTransaction(transactionReference, amount);
         checkDuplicateTransaction(transactionReference);
 
-        Account account = lockActiveAccount(accountId);
+        // Lock first so concurrent withdrawals (e.g. 7,000 + 5,000 on 10,000)
+        // never both read a stale sufficient balance before debiting.
+        Account account = lockAccount(accountId);
+        validateActiveAccount(account, "Account");
 
         if (account.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(
@@ -151,14 +167,18 @@ public class TransactionService {
         Long firstAccountId = Math.min(fromAccountId, toAccountId);
         Long secondAccountId = Math.max(fromAccountId, toAccountId);
 
-        Account firstAccount = lockActiveAccount(firstAccountId);
-        Account secondAccount = lockActiveAccount(secondAccountId);
+        Account firstAccount = lockAccount(firstAccountId);
+        Account secondAccount = lockAccount(secondAccountId);
 
         Account fromAccount = fromAccountId.equals(firstAccountId)
                 ? firstAccount : secondAccount;
 
         Account toAccount = toAccountId.equals(firstAccountId)
                 ? firstAccount : secondAccount;
+
+        // Both endpoints must be ACTIVE (neither FROZEN nor INACTIVE) before funds move.
+        validateActiveAccount(fromAccount, "Account");
+        validateActiveAccount(toAccount, "Destination account");
 
         if (fromAccount.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(
@@ -181,12 +201,13 @@ public class TransactionService {
                 toAccount);
     }
 
-    private Account lockActiveAccount(Long accountId) {
-        Account account = accountRepository.findByIdForUpdate(accountId)
+    private Account lockAccount(Long accountId) {
+        LOGGER.debug(
+                "operation=ACCOUNT_LOCK accountId={} lockMode=PESSIMISTIC_WRITE",
+                accountId);
+        return accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new AccountNotFoundException(
                         "Account not found: " + accountId));
-        validateActiveAccount(account);
-        return account;
     }
 
     private Transaction recordSuccessfulTransaction(
@@ -289,11 +310,15 @@ public class TransactionService {
     }
 
     // Validate account status
-    private void validateActiveAccount(Account account) {
+    private void validateActiveAccount(Account account, String accountLabel) {
 
+        if (account.getStatus() == AccountStatus.FROZEN) {
+            throw new InvalidTransactionException(
+                    accountLabel + " is frozen");
+        }
         if (account.getStatus() != AccountStatus.ACTIVE) {
             throw new InvalidTransactionException(
-                    "Account is not active");
+                    accountLabel + " is not active");
         }
     }
 }

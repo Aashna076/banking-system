@@ -6,13 +6,22 @@ import com.banking.transaction.config.DatabaseRoutingDataSource;
 import com.banking.transaction.dto.TransactionSimulationResult;
 import com.banking.transaction.entity.SimulationBenchmarkResult;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
+/**
+ * Coordinates serialized benchmark execution exclusively against the isolated
+ * {@code banking_system_benchmark} catalog while pausing concurrent normal transactions.
+ */
 @Service
 public class BenchmarkCoordinatorService {
+
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(BenchmarkCoordinatorService.class);
 
     private final AccountService accountService;
     private final TransactionSimulatorService simulatorService;
@@ -39,6 +48,21 @@ public class BenchmarkCoordinatorService {
     public TransactionSimulationResult runBenchmark(
             int totalTransactions,
             int workerThreads) {
+        return runBenchmarkInternal(totalTransactions, workerThreads, null);
+    }
+
+    public TransactionSimulationResult runBenchmark(
+            int totalTransactions,
+            int workerThreads,
+            TransactionSimulatorService.ProgressListener progressListener) {
+        return runBenchmarkInternal(
+                totalTransactions, workerThreads, progressListener);
+    }
+
+    private TransactionSimulationResult runBenchmarkInternal(
+            int totalTransactions,
+            int workerThreads,
+            TransactionSimulatorService.ProgressListener progressListener) {
 
         if (!benchmarkLock.tryLock()) {
             throw new IllegalStateException(
@@ -61,14 +85,33 @@ public class BenchmarkCoordinatorService {
                 accountService.resetBalancesToBaseline();
 
                 // Execute internal simulation transactions.
-                TransactionSimulationResult result =
-                        simulatorService.simulateTransactions(
+                LOGGER.info(
+                        "operation=BENCHMARK_START totalTransactions={} workerThreads={}",
+                        totalTransactions,
+                        workerThreads);
+                TransactionSimulationResult result = progressListener == null
+                        ? simulatorService.simulateTransactions(
                                 totalTransactions,
                                 workerThreads
+                        )
+                        : simulatorService.simulateTransactions(
+                                totalTransactions,
+                                workerThreads,
+                                progressListener
                         );
 
                 // Persist benchmark result.
                 benchmarkService.saveBenchmark(result);
+                LOGGER.info(
+                        "operation=BENCHMARK_COMPLETE runId={} total={} success={} "
+                                + "failed={} durationMs={} tps={}",
+                        result.getRunId(),
+                        result.getTotalTransactions(),
+                        result.getSuccessfulTransactions(),
+                        result.getFailedTransactions(),
+                        result.getTotalTimeMillis(),
+                        String.format(java.util.Locale.ROOT, "%.2f",
+                                result.getTransactionsPerSecond()));
 
                 return result;
             }

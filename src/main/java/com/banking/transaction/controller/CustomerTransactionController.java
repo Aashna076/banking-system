@@ -65,7 +65,7 @@ public class CustomerTransactionController {
     @GetMapping
     public ResponseEntity<Page<CustomerTransactionResponse>> getHistory(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) TransactionType type,
             @RequestParam(required = false) TransactionStatus status,
             @RequestParam(required = false) String reference,
@@ -74,7 +74,9 @@ public class CustomerTransactionController {
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), 100),
-                Sort.by(Sort.Direction.DESC, "createdAt"));
+                Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("transactionId")));
         return ResponseEntity.ok(
                 transactionService.getHistory(
                         customer.getCustomerId(),

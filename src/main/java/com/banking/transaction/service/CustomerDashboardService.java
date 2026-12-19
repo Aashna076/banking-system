@@ -37,8 +37,10 @@ public class CustomerDashboardService {
                         customer.getCustomerId(),
                         PageRequest.of(
                                 0,
-                                5,
-                                Sort.by(Sort.Direction.DESC, "createdAt")))
+                                1,
+                                Sort.by(
+                                        Sort.Order.desc("createdAt"),
+                                        Sort.Order.desc("transactionId"))))
                 .stream()
                 .map(CustomerTransactionResponse::from)
                 .toList();
