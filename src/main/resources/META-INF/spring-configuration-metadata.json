@@ -1,0 +1,97 @@
+{
+  "groups": [
+    {
+      "name": "app.benchmark",
+      "type": "com.banking.transaction.config.BenchmarkCliRunner",
+      "description": "Backend-only terminal benchmark runner configuration."
+    },
+    {
+      "name": "app.benchmark.datasource",
+      "type": "com.banking.transaction.config.DatabaseRoutingConfiguration",
+      "description": "Isolated benchmark database configuration for banking_system_benchmark."
+    },
+    {
+      "name": "app.jwt",
+      "type": "com.banking.transaction.service.JwtService",
+      "description": "JWT authentication token signing and expiration configuration."
+    },
+    {
+      "name": "app.admin",
+      "type": "com.banking.transaction.config.AdminSeeder",
+      "description": "Optional initial admin user bootstrap settings."
+    }
+  ],
+  "properties": [
+    {
+      "name": "app.benchmark.datasource.url",
+      "type": "java.lang.String",
+      "description": "JDBC URL for the isolated banking_system_benchmark datasource. Leave blank outside benchmark runs.",
+      "sourceType": "com.banking.transaction.config.DatabaseRoutingConfiguration"
+    },
+    {
+      "name": "app.benchmark.datasource.username",
+      "type": "java.lang.String",
+      "description": "Database username dedicated to the isolated benchmark datasource.",
+      "sourceType": "com.banking.transaction.config.DatabaseRoutingConfiguration"
+    },
+    {
+      "name": "app.benchmark.datasource.password",
+      "type": "java.lang.String",
+      "description": "Database password dedicated to the isolated benchmark datasource (supplied via environment/config).",
+      "sourceType": "com.banking.transaction.config.DatabaseRoutingConfiguration"
+    },
+    {
+      "name": "app.benchmark.datasource.driver-class-name",
+      "type": "java.lang.String",
+      "description": "JDBC driver class name for the benchmark datasource.",
+      "sourceType": "com.banking.transaction.config.DatabaseRoutingConfiguration",
+      "defaultValue": "com.mysql.cj.jdbc.Driver"
+    },
+    {
+      "name": "app.benchmark.run",
+      "type": "java.lang.Boolean",
+      "description": "Enables the backend CLI benchmark runner when set to true.",
+      "sourceType": "com.banking.transaction.config.BenchmarkCliRunner",
+      "defaultValue": false
+    },
+    {
+      "name": "app.benchmark.transactions",
+      "type": "java.lang.Integer",
+      "description": "Number of benchmark transactions to execute in CLI mode.",
+      "sourceType": "com.banking.transaction.config.BenchmarkCliRunner",
+      "defaultValue": 50000
+    },
+    {
+      "name": "app.benchmark.workers",
+      "type": "java.lang.Integer",
+      "description": "Worker thread count for CLI benchmark execution.",
+      "sourceType": "com.banking.transaction.config.BenchmarkCliRunner",
+      "defaultValue": 10
+    },
+    {
+      "name": "app.jwt.secret",
+      "type": "java.lang.String",
+      "description": "Base64-encoded HMAC secret key for signing JWT authentication tokens.",
+      "sourceType": "com.banking.transaction.service.JwtService"
+    },
+    {
+      "name": "app.jwt.expiration-ms",
+      "type": "java.lang.Long",
+      "description": "JWT token validity duration in milliseconds.",
+      "sourceType": "com.banking.transaction.service.JwtService",
+      "defaultValue": 900000
+    },
+    {
+      "name": "app.admin.email",
+      "type": "java.lang.String",
+      "description": "Optional bootstrap admin email used by AdminSeeder on startup when no user with that email exists.",
+      "sourceType": "com.banking.transaction.config.AdminSeeder"
+    },
+    {
+      "name": "app.admin.password",
+      "type": "java.lang.String",
+      "description": "Optional bootstrap admin password used by AdminSeeder when creating the initial admin user.",
+      "sourceType": "com.banking.transaction.config.AdminSeeder"
+    }
+  ]
+}

@@ -16,10 +16,14 @@ negative balances during normal execution.
 
 `FailureLoggingService` writes business rejections or processing failures in a
 separate `REQUIRES_NEW` transaction after the financial transaction has
-rolled back. It records the failed/rejected transaction and audit details
-without committing an unsuccessful balance mutation. The simulator classifies
-each returned operation as successful or failed and retains the configured
-workload size in its aggregate result.
+rolled back: `logRejected` records customer business rejections in
+`transactions` (`REJECTED`) and `transaction_audit_logs` without inserting a
+`failed_transactions` row, whereas `logFailure` records unexpected runtime
+errors and benchmark failures across `transactions` (`FAILED`),
+`failed_transactions`, and `transaction_audit_logs`. Both leave account
+balances unchanged. The simulator classifies each returned operation as
+successful or failed and retains the configured workload size in its aggregate
+result.
 
 ## Locking and deadlock avoidance
 
@@ -51,8 +55,8 @@ transaction or account. Primary/unique keys support identity and idempotency
 lookups; foreign keys support relationships. Indexes improve filtering and
 joins at the cost of storage and write work. Existing schemas need a reviewed
 migration; `CREATE TABLE IF NOT EXISTS` does not add indexes or columns to an
-already-created table. Current execution plans have not been independently
-verified; see [SQL query analysis](./sql-query-analysis.md).
+already-created table. Read-only MySQL `8.0.43` execution plans have been
+verified against `banking_system`; see [SQL query analysis](./sql-query-analysis.md).
 
 ## Worker management and benchmark isolation
 
@@ -75,12 +79,11 @@ No benchmark workload may use `banking_system`.
 
 Both pools use HikariCP. No pool-size tuning is committed in the checked-in
 configuration; Hikari defaults apply unless deployment configuration
-overrides them. Worker counts above available database connections can wait
-for connections, but that is a potential limit, not a measured bottleneck in
-this audit. Hibernate SQL console output is disabled in the default application
-configuration to avoid per-statement logging overhead during benchmarks.
-Successful benchmark transaction events remain DEBUG-only. The required
-four-run benchmark was not performed because the
-fixture relationship/state verification did not complete; no measured pool
-contention, lock wait, I/O bottleneck, or scaling claim is made. See
-[performance results](./performance-results.md).
+overrides them. Worker counts above available database connections wait
+for connections, and Hikari defaults (`maximumPoolSize = 10`) were subsequently
+observed as a scaling factor between 10 and 20 workers during the `2026-12-10`
+benchmark runs on `banking_system_benchmark`. Hibernate SQL console output is
+disabled in the default application configuration to avoid per-statement logging
+overhead during benchmarks, and all non-error per-transaction simulation logs
+(`SUCCESS` and business-`FAILED`) remain `DEBUG`-only. See [performance analysis](./performance-analysis.md) for
+measured run results and observed bottlenecks.
